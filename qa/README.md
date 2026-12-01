@@ -27,6 +27,13 @@ team's manual tests) is in the shared QA plan doc.
 - It starts its own dev server on port 4322 (with its own Vite cache, so it
   can't disturb yours on 4321) and a production build on 4399, or reuses
   them if already running. For a fresh build, `npx astro preview stop` first.
+- The read-only checks (accessibility, and the Content Security Policy) run
+  first, four at a time, on the freshly seeded data; then the flows, which
+  change data, one at a time. A test that changes data belongs in the
+  flows, not in `a11y.spec.ts` or `csp.spec.ts`.
+- Tests read and change the local database directly through Node's built-in
+  SQLite (`qa/db.ts`), which takes milliseconds; only the migrations go
+  through wrangler.
 - It uses the **local** database only. It seeds QA guests (ids start `qa-`,
   names contain `Qatest`) and removes them afterwards; nothing else is
   touched. `QA_KEEP_DATA=1` keeps them for a look after a failure.
