@@ -117,7 +117,8 @@ test("the About page is in the navigation, with the invitation, the questions an
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("About");
   await expect(page.getByText(/You are cordially invited to Over the Hill/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Schedule for the weekend?" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 3, name: "Friday" })).toBeVisible();
+  await expect(page.locator("#about-schedule").getByRole("heading", { level: 3, name: "Sunday" })).toBeVisible();
+  await expect(page.locator("#about-food").getByText(/no outside alcohol/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "When can I buy a ticket?" })).toBeVisible();
   await expect(page.locator("#about-where").getByRole("link", { name: "here" })).toHaveAttribute("href", "/location");
   await expect(page.getByAltText(/Out to Grass at dusk/)).toBeVisible();
