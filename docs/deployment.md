@@ -230,7 +230,12 @@ Payments stay closed until Stripe is set up **and** a host opens them on
    `staging.overthehill.live/api/webhooks/stripe` with a **Bypass** policy
    (Include: Everyone). The signature check in the webhook is what
    authenticates those requests.
-6. **Open payments** on `/admin/payments`: set the deposit, tick "Deposits
+6. **Try a real payment first, without opening payments:** set the deposit
+   on `/admin/payments` but leave both boxes unticked, then tick **Test
+   payer** on your own test guest's page. Only that guest is asked to pay.
+   Pay with your own card, check it's recorded, then refund it in the Stripe
+   Dashboard, record the refund on the guest's page and untick Test payer.
+7. **Open payments** on `/admin/payments`: set the deposit, tick "Deposits
    open", and save. Set the ticket price and tick "Balance payments open" once
    the price is decided.
 

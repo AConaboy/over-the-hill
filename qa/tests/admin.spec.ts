@@ -110,6 +110,25 @@ test("editing a guest records it in their history, and shows when their link wor
     .toEqual({ invite_phase: "3", arrival_day: "sat" });
 });
 
+test("a host can make a guest a test payer, and it shows in the list, their history and on Payments", async ({ page }) => {
+  const checkErrors = watchForErrors(page);
+  const save = () => Promise.all([page.waitForNavigation(), page.locator("form.rsvp-form").first().locator("button[type=submit]").click()]);
+  await page.goto("/admin/guests/qa-due/edit");
+  await expect(page.getByLabel(/Test payer/)).not.toBeChecked();
+  await page.getByLabel(/Test payer/).check();
+  await save();
+  expect(sql<{ test_payer: number }>("select test_payer from guests where id = 'qa-due'")[0].test_payer).toBe(1);
+  await expect(row(page, "QA Due Qatest")).toContainText("Test payer");
+  await page.goto("/admin/payments");
+  await expect(page.getByText(/Test payers now: QA Due Qatest/)).toBeVisible();
+  await page.goto("/admin/guests/qa-due/edit");
+  await expect(page.locator(".admin-history li").first()).toContainText("Changed test payer");
+  await page.getByLabel(/Test payer/).uncheck();
+  await save();
+  expect(sql<{ test_payer: number }>("select test_payer from guests where id = 'qa-due'")[0].test_payer).toBe(0);
+  checkErrors();
+});
+
 test("regenerating a link stops the old one working", async ({ page }) => {
   page.on("dialog", (dialog) => dialog.accept());
   await page.goto("/admin/guests/qa-no/edit");

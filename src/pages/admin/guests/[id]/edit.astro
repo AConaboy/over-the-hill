@@ -90,6 +90,18 @@ const formatDateTime = (iso: string) =>
               amountDuePence={guest.amount_due_pence}
             />
 
+            <div class="form-field form-field-checkbox">
+              <input id="testPayer" name="testPayer" type="checkbox" checked={guest.test_payer === 1} />
+              <label for="testPayer">Test payer: can pay while payments are closed</label>
+            </div>
+            <p class="form-field-help">
+              For trying payments for real before opening them to everyone. Tick
+              it on your own test guest only: they'll be asked for the deposit
+              (or balance) set on Payments, using the live Stripe account, even
+              with the boxes there unticked. Refund the payment in Stripe
+              afterwards and record the refund here.
+            </p>
+
             <div class="form-field">
               <label for="attendance">Attendance</label>
               <select id="attendance" name="attendance">

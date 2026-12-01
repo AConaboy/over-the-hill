@@ -13,7 +13,7 @@ import {
 import { getPaymentSettings } from "../../../../lib/settings";
 import { nextPayment } from "../../../../lib/payments";
 import { isStripeConfigured } from "../../../../lib/stripe";
-import { choiceField, inviterNamesField, LONG_TEXT_MAX, performerFields, smallNumberField, textField } from "../../../../lib/forms";
+import { checkboxField, choiceField, inviterNamesField, LONG_TEXT_MAX, performerFields, smallNumberField, textField } from "../../../../lib/forms";
 
 export const prerender = false;
 
@@ -35,6 +35,7 @@ export const POST: APIRoute = async ({ params, request, redirect, locals }) => {
   await updateGuestAsAdmin(id, {
     name,
     ...performer,
+    testPayer: checkboxField(form, "testPayer"),
     email: textField(form, "email"),
     phone: textField(form, "phone"),
     attendance: choiceField(form, "attendance", ATTENDANCE_VALUES) ?? "pending",

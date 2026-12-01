@@ -75,6 +75,9 @@ export interface Guest {
   /** Which round of invites they're in (migrations/0016): set by the
    * spreadsheet import, null for guests added by hand. */
   invite_phase: InvitePhase | null;
+  /** 0/1: can pay while payments are closed, for testing payments in
+   * production (migrations/0024). Set by hosts only. */
+  test_payer: number;
   created_at: string;
   updated_at: string;
 }
@@ -627,6 +630,7 @@ export async function importGuests(
 
 export interface EditGuestInput extends PerformerInput {
   name: string;
+  testPayer: boolean;
   email: string | null;
   phone: string | null;
   attendance: Attendance;
@@ -656,8 +660,8 @@ export async function updateGuestAsAdmin(id: string, input: EditGuestInput, acto
   await db.batch([
     await rsvpFieldsStatement(db, id, existing.ticket_ref, input),
     db
-      .prepare("update guests set name = ?, is_performer = ?, amount_due_pence = ?, invite_phase = ? where id = ?")
-      .bind(input.name, ...performerColumns(input), input.invitePhase, id),
+      .prepare("update guests set name = ?, is_performer = ?, amount_due_pence = ?, invite_phase = ?, test_payer = ? where id = ?")
+      .bind(input.name, ...performerColumns(input), input.invitePhase, input.testPayer ? 1 : 0, id),
     // A performer's price may have changed, which can change their status.
     refreshPaymentStatusStatement(db, id),
     db.prepare("delete from guest_inviters where guest_id = ?").bind(id),
@@ -686,6 +690,7 @@ function changedFields(existing: Guest, existingInviters: string[], input: EditG
     ["glamping", existing.glamping, input.glamping],
     ["performer", existing.is_performer === 1, input.isPerformer],
     ["phase", existing.invite_phase, input.invitePhase],
+    ["test payer", existing.test_payer === 1, input.testPayer],
     ["price", existing.is_performer === 1 ? existing.amount_due_pence : null, input.isPerformer ? input.amountDuePence : null],
   ];
   return pairs.filter(([, a, b]) => (a ?? null) !== (b ?? null)).map(([label]) => label);
@@ -1002,6 +1007,7 @@ export type PaymentSummaryRow = Pick<
   | "amount_paid_pence"
   | "payment_status"
   | "registered_at"
+  | "test_payer"
 >;
 
 /** Just the columns the admin Payments page needs to total things up. */
@@ -1010,7 +1016,7 @@ export async function listGuestsForPayments(): Promise<PaymentSummaryRow[]> {
   const { results } = await db
     .prepare(
       `select id, name, attendance, status, ticket_ref, is_performer, amount_due_pence,
-              amount_paid_pence, payment_status, registered_at
+              amount_paid_pence, payment_status, registered_at, test_payer
        from guests order by name collate nocase`,
     )
     .all<PaymentSummaryRow>();
