@@ -12,9 +12,11 @@ import { defineConfig, devices } from "@playwright/test";
 // to test a fresh build. Never add --host: dev admin has no login.
 export default defineConfig({
   testDir: "./tests",
-  // the tests share one local database, so one at a time
-  workers: 1,
-  fullyParallel: false,
+  // The read-only checks (accessibility, and the security headers on the
+  // built site) run first, several at a time, against the freshly seeded
+  // data; then the flows, which change the shared local database, one at a
+  // time. ("workers" is the total; each project sets its own limit.)
+  workers: 4,
   retries: 0,
   timeout: 60_000,
   outputDir: "./test-results",
@@ -28,8 +30,9 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
-    { name: "flows", testIgnore: /csp\.spec\.ts/ },
-    { name: "csp", testMatch: /csp\.spec\.ts/ },
+    { name: "pages", testMatch: /a11y\.spec\.ts/, fullyParallel: true, workers: 4 },
+    { name: "csp", testMatch: /csp\.spec\.ts/, fullyParallel: true, workers: 4 },
+    { name: "flows", testIgnore: /(a11y|csp)\.spec\.ts/, workers: 1, dependencies: ["pages", "csp"] },
   ],
   webServer: [
     {
