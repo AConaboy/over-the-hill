@@ -22,7 +22,8 @@ export type PaymentKind = "deposit" | "balance" | "manual" | "refund";
 type PricedGuest = Pick<Guest, "is_performer" | "amount_due_pence">;
 type RegisteringGuest = Pick<Guest, "attendance" | "status" | "registered_at">;
 type PayingGuest = PricedGuest &
-  Pick<Guest, "attendance" | "ticket_ref" | "status" | "amount_paid_pence">;
+  Pick<Guest, "attendance" | "ticket_ref" | "status" | "amount_paid_pence"> &
+  Partial<Pick<Guest, "test_payer">>;
 
 /** A performer's own price if set, otherwise the standard price. null means
  * the price hasn't been decided yet. */
@@ -53,12 +54,17 @@ export type NextPayment =
 
 /** What (if anything) this guest can pay right now. Also used by the pay
  * route, so the amount charged is always computed here, never taken from the
- * browser. `paymentsAvailable` is false when Stripe isn't configured. */
+ * browser. `paymentsAvailable` is false when Stripe isn't configured.
+ *
+ * A test payer (a host's test record) sees deposits and balance payments as
+ * open even while they're closed for everyone else, so payments can be tried
+ * for real in production. The amounts are the same as everyone's. */
 export function nextPayment(
   guest: PayingGuest,
-  settings: PaymentSettings,
+  current: PaymentSettings,
   paymentsAvailable = true,
 ): NextPayment {
+  const settings = guest.test_payer === 1 ? { ...current, depositsOpen: true, balanceOpen: true } : current;
   if (guest.status === "cancelled") return { kind: "none", reason: "cancelled" };
   if (guest.attendance !== "yes" || !guest.ticket_ref) return { kind: "none", reason: "not_attending" };
 

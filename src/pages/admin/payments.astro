@@ -80,6 +80,7 @@ const amountValue = (pence: number | null) => (pence === null ? "" : formatPence
 
 // Totals over guests who are attending and not cancelled.
 const guests = await listGuestsForPayments();
+const testPayers = guests.filter((g) => g.test_payer === 1).map((g) => g.name);
 const attending = guests.filter((g) => g.attendance === "yes" && g.status !== "cancelled");
 const received = guests.reduce((sum, g) => sum + (g.amount_paid_pence ?? 0), 0);
 let toCollect = 0;
@@ -168,6 +169,13 @@ const owed = guests
           once balance payments are open and a price is set. With deposits
           closed and balance payments open, anyone who's paid nothing pays the
           whole price in one go ("Pay for your ticket").
+        </p>
+        <p class="form-field-help">
+          To try a payment for real without opening payments to everyone, set
+          the deposit, leave both boxes unticked, and tick "Test payer" on your
+          own test guest's page. {testPayers.length > 0
+            ? <>Test payers now: <strong>{testPayers.join(", ")}</strong>.</>
+            : "Nobody is a test payer at the moment."}
         </p>
         <div class="payment-stages">
           <p><strong>What each stage looks like:</strong></p>

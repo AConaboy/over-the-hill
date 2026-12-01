@@ -116,6 +116,9 @@ function lastActivity(guest: GuestWithInviters): string | null {
   return `${event.detail ?? event.action} · ${shortDate(event.at)}`;
 }
 
+const testPayerNote = (guest: GuestWithInviters) =>
+  guest.test_payer === 1 ? "Test payer (can pay while payments are closed)" : null;
+
 function performerNote(guest: GuestWithInviters): string | null {
   if (guest.is_performer !== 1) return null;
   const price = guest.amount_due_pence === null ? "standard price" : guest.amount_due_pence === 0 ? "free" : formatPence(guest.amount_due_pence);
@@ -207,6 +210,7 @@ function performerNote(guest: GuestWithInviters): string | null {
                 guest.inviters.join(", ") || null,
                 guest.invite_phase && PHASE_LABELS[guest.invite_phase],
                 performerNote(guest),
+                testPayerNote(guest),
               ].filter(Boolean);
               const contact = [guest.email, guest.phone].filter(Boolean).join(" · ");
               const activity = lastActivity(guest);

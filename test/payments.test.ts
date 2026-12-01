@@ -60,6 +60,19 @@ describe("nextPayment", () => {
     expect(nextPayment(guest(), { ...noDeposit, standardPricePence: 7500 }, false)).toEqual({ kind: "none", reason: "deposits_closed" });
   });
 
+  it("lets a test payer pay while payments are closed, the same amounts as everyone", () => {
+    const closed: PaymentSettings = { ...open, depositsOpen: false, balanceOpen: false };
+    expect(nextPayment(guest({ test_payer: 1 }), closed)).toEqual({ kind: "deposit", amountPence: 2000 });
+    expect(nextPayment(guest({ test_payer: 1, amount_paid_pence: 2000 }), { ...closed, standardPricePence: 7500 })).toEqual({
+      kind: "balance",
+      amountPence: 5500,
+    });
+    // ...but never without Stripe, nor without a deposit amount set
+    expect(nextPayment(guest({ test_payer: 1 }), closed, false)).toEqual({ kind: "none", reason: "deposits_closed" });
+    expect(nextPayment(guest({ test_payer: 1 }), { ...closed, depositPence: null })).toEqual({ kind: "none", reason: "deposits_closed" });
+    expect(nextPayment(guest({ test_payer: 0 }), closed)).toEqual({ kind: "none", reason: "deposits_closed" });
+  });
+
   it("waits for a price after the deposit", () => {
     expect(nextPayment(guest({ amount_paid_pence: 2000 }), { ...open, balanceOpen: true })).toEqual({
       kind: "none",
