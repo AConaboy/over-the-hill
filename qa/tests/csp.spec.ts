@@ -36,18 +36,19 @@ for (const viewport of [LAPTOP, PHONE]) {
   }
 }
 
-test("admin pages", async ({ page, request }) => {
-  const policy = (await request.get(`${BUILD}/`)).headers()["content-security-policy"];
-  expect(policy).toBeTruthy();
-  await page.route("**/*", async (route) => {
-    if (route.request().resourceType() !== "document") return route.continue();
-    const response = await route.fetch();
-    const html = (await response.text())
-      .replace(/<script[^>]*src="\/@[^"]*"[^>]*><\/script>/g, "")          // Vite's client, the dev toolbar
-      .replace(/<script>window\.__astro_dev_toolbar__[\s\S]*?<\/script>/g, "");
-    await route.fulfill({ response, body: html, headers: { ...response.headers(), "content-security-policy": policy } });
+// one test per page, so they run side by side
+for (const path of ADMIN) {
+  test(`admin ${path}`, async ({ page, request }) => {
+    const policy = (await request.get(`${BUILD}/`)).headers()["content-security-policy"];
+    expect(policy).toBeTruthy();
+    await page.route("**/*", async (route) => {
+      if (route.request().resourceType() !== "document") return route.continue();
+      const response = await route.fetch();
+      const html = (await response.text())
+        .replace(/<script[^>]*src="\/@[^"]*"[^>]*><\/script>/g, "")          // Vite's client, the dev toolbar
+        .replace(/<script>window\.__astro_dev_toolbar__[\s\S]*?<\/script>/g, "");
+      await route.fulfill({ response, body: html, headers: { ...response.headers(), "content-security-policy": policy } });
+    });
+    expect(await violations(page, path)).toEqual([]);
   });
-  for (const path of ADMIN) {
-    expect(await violations(page, path), path).toEqual([]);
-  }
-});
+}

@@ -4,7 +4,12 @@ import { expect, type Page } from "@playwright/test";
  * the returned check at the end. */
 export function watchForErrors(page: Page): () => void {
   const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(`page error: ${error.message}`));
+  page.on("pageerror", (error) => {
+    // Chrome's own, when a test navigates while the page-to-page transition
+    // (style.css, @view-transition) is still playing; nothing of ours.
+    if (error.message.startsWith("Transition was aborted because of invalid state")) return;
+    errors.push(`page error: ${error.message}`);
+  });
   page.on("response", (response) => {
     if (response.status() >= 500) errors.push(`${response.status()} ${response.url()}`);
   });

@@ -34,10 +34,16 @@ test("the payment celebration plays once, and never with reduced motion", async 
       const stored = Number(sessionStorage.getItem("qa-celebrations") ?? "0");
       document.addEventListener("overthehill:celebrate", () => sessionStorage.setItem("qa-celebrations", String(stored + 1)));
     });
+    // It celebrates 450ms after the butterfly first lands (butterfly.js),
+    // so: wait for it to land (data-state), then a little longer.
+    const landedAndSettled = async () => {
+      await page.waitForFunction(() => ["home", "perched"].includes((document.querySelector(".butterfly-layer") as HTMLElement | null)?.dataset.state ?? ""));
+      await page.waitForTimeout(1500);
+    };
     await page.goto("/rsvp/qa-token-yes?paid=1");
-    await page.waitForTimeout(6000);                     // flies in, lands, then celebrates
+    await landedAndSettled();
     await page.reload();
-    await page.waitForTimeout(6000);
+    await landedAndSettled();
     const result = await page.evaluate(() => Number(sessionStorage.getItem("qa-celebrations") ?? "0"));
     await context.close();
     return result;

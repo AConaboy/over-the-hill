@@ -5,7 +5,7 @@ team's manual tests) is in the shared QA plan doc.
 
 | Command | What it runs | When |
 | --- | --- | --- |
-| `npm run qa` | Unit tests, type check, then every browser test below | Before every staging deploy, and before production |
+| `npm run qa` | Unit tests, then the type check and every browser test below, side by side | Before every staging deploy, and before production |
 | `npm run qa:browser` | Just the browser tests | While working on something |
 | `npm run qa:staging` | Staging answers, stays locked, and admin works signed in | After each staging deploy |
 | `QA_SITE=https://overthehill.live npm run qa:staging` | The same against production (no signed-in checks) | After a production deploy |
@@ -24,22 +24,41 @@ team's manual tests) is in the shared QA plan doc.
 
 ## How it works
 
-- It starts its own dev server on port 4322 (with its own Vite cache, so it
-  can't disturb yours on 4321) and a production build on 4399, or reuses
-  them if already running. For a fresh build, `npx astro preview stop` first.
-- The read-only checks (accessibility, and the Content Security Policy) run
-  first, four at a time, on the freshly seeded data; then the flows, which
-  change data, one at a time. A test that changes data belongs in the
-  flows, not in `a11y.spec.ts` or `csp.spec.ts`.
-- Tests read and change the local database directly through Node's built-in
-  SQLite (`qa/db.ts`), which takes milliseconds; only the migrations go
-  through wrangler.
-- It uses the **local** database only. It seeds QA guests (ids start `qa-`,
-  names contain `Qatest`) and removes them afterwards; nothing else is
-  touched. `QA_KEEP_DATA=1` keeps them for a look after a failure.
+- `npm run qa` runs the unit tests first, then the type check and the
+  browser tests side by side (`qa/all.mjs`). About four minutes in all.
+- The browser tests run in three **lanes** at once (`qa/lanes.ts`), each
+  with its own dev server and its own local database, so one lane's flows
+  can't upset another's:
+  - **a** (port 4322): the read-only checks, accessibility and the Content
+    Security Policy, several at a time, on the freshly seeded data
+  - **b** (4323): `admin`, then `import`, one test at a time
+  - **c** (4324): `guest`, `motion`, then `report`, one test at a time
+
+  A test that changes data belongs in a flows file, not in `a11y.spec.ts`
+  or `csp.spec.ts`. Keep lanes b and c about the same length: the run takes
+  as long as the slowest lane.
+- There's also a production build on 4399, with a database of its own, for
+  the Content Security Policy (only the built site sends it).
+- The global setup starts all four servers at once (`qa/servers.ts`; their
+  output goes to `qa/server-logs/`) and stops them at the end. A server
+  already running on its port is reused and left running; to test a fresh
+  build, stop whatever is on 4399 first.
+- The dev servers leave out Astro's dev toolbar and the Workers debugger
+  (`QA_STATE` in `astro.config.mjs`).
+- Every database is the suite's own, under `.wrangler/qa-*`: your usual
+  local database (`.wrangler/state`) is never touched. Each run applies
+  any new migrations (through wrangler, only when there are some), clears
+  the last run's QA data and seeds QA guests (ids start `qa-`, names contain
+  `Qatest`). What a run leaves stays until the next run, for a look after
+  a failure.
+- Tests read and change their lane's database directly through Node's
+  built-in SQLite (`qa/db.ts`), which takes milliseconds.
 - Emails go to `delivered@resend.dev`, Resend's test address: accepted,
   never delivered.
-- Failures leave a trace in `qa/test-results/`:
+- A failure leaves a screenshot in `qa/test-results/`. Traces are off,
+  because recording one doubles the time each page check takes. To get one,
+  rerun the failing test with a trace:
+  `npm run qa:browser -- --trace on -g "<test name>"`, then
   `npx playwright show-trace qa/test-results/<test>/trace.zip`.
 - Stripe's checkout can't be driven from here: payments by card are in the
   team's manual tests (Part B, P-01 to P-06).
