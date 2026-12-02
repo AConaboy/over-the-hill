@@ -1,54 +1,46 @@
 import { defineConfig, devices } from "@playwright/test";
+import { LANES, type Lane } from "./lanes";
 
 // The automated QA suite (Part A of the QA plan): real browsers against the
-// local site, with QA guests seeded into the local database. Run with
+// local site, with QA guests seeded into local databases. Run with
 // `npm run qa` (everything) or `npm run qa:browser` (just these).
 //
-// Two servers of its own: a dev server (4322, not your usual 4321, with
-// its own Vite cache so it can't trip over yours) for the flows, where
-// admin needs no login; and a production build (4399) for the Content
-// Security Policy, which only the built site sends. If one's already
-// running on its port it's reused: stop it first (`npx astro preview stop`)
-// to test a fresh build. Never add --host: dev admin has no login.
+// Three lanes run side by side (lanes.ts), each with a dev server of its own
+// (ports 4322–4324, not your usual 4321) and its own database. Admin needs
+// no login on the dev servers. There's also a production build (4399) for
+// the Content Security Policy, which only the built site sends. The global
+// setup starts them all at once (servers.ts).
+//
+// Lane a: the read-only checks (accessibility, security headers) on the
+// freshly seeded data, several at a time. Lanes b and c: the flows, which
+// change data, one at a time (b: admin, import; c: guest, motion, report;
+// each lane runs its files in that order). A test that changes data
+// belongs in a flows file, not in a11y.spec.ts or csp.spec.ts.
+const lane = (l: Lane) => ({ metadata: { lane: l }, use: { baseURL: `http://localhost:${l.port}` } });
+
 export default defineConfig({
   testDir: "./tests",
-  // The read-only checks (accessibility, and the security headers on the
-  // built site) run first, several at a time, against the freshly seeded
-  // data; then the flows, which change the shared local database, one at a
-  // time. ("workers" is the total; each project sets its own limit.)
-  workers: 4,
+  // the total; each project sets its own limit
+  workers: 6,
   retries: 0,
   timeout: 60_000,
   outputDir: "./test-results",
   expect: { timeout: 10_000 },
   reporter: [["list"]],
   globalSetup: "./global-setup.ts",
-  globalTeardown: "./global-teardown.ts",
   use: {
-    baseURL: "http://localhost:4322",
     ...devices["Desktop Chrome"],
-    trace: "retain-on-failure",
+    // A trace doubles the time a page check takes, so it's off: rerun a
+    // failing test with `--trace on` to get one (see qa/README.md).
+    trace: "off",
+    screenshot: "only-on-failure",
   },
+  // The longest one-at-a-time lanes are listed first, so they start
+  // straight away; the read-only checks share the other workers.
   projects: [
-    { name: "pages", testMatch: /a11y\.spec\.ts/, fullyParallel: true, workers: 4 },
-    { name: "csp", testMatch: /csp\.spec\.ts/, fullyParallel: true, workers: 4 },
-    { name: "flows", testIgnore: /(a11y|csp)\.spec\.ts/, workers: 1, dependencies: ["pages", "csp"] },
-  ],
-  webServer: [
-    {
-      command: "npx astro dev --port 4322 --ignore-lock",
-      url: "http://localhost:4322/",
-      env: { QA_VITE_CACHE: "node_modules/.vite-qa" },
-      reuseExistingServer: true,
-      timeout: 120_000,
-      cwd: "..",
-    },
-    {
-      command: "npx astro build && npx astro preview --port 4399 --ignore-lock",
-      url: "http://localhost:4399/",
-      reuseExistingServer: true,
-      timeout: 240_000,
-      cwd: "..",
-    },
+    { name: "flows-b", testMatch: /(admin|import)\.spec\.ts/, workers: 1, ...lane(LANES.b) },
+    { name: "flows-c", testMatch: /(guest|motion|report)\.spec\.ts/, workers: 1, ...lane(LANES.c) },
+    { name: "pages", testMatch: /a11y\.spec\.ts/, fullyParallel: true, workers: 4, ...lane(LANES.a) },
+    { name: "csp", testMatch: /csp\.spec\.ts/, fullyParallel: true, workers: 4, ...lane(LANES.a) },
   ],
 });

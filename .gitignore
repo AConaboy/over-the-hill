@@ -34,4 +34,5 @@ pnpm-debug.log*
 # QA suite output (npm run qa)
 qa/test-results/
 qa/playwright-report/
+qa/server-logs/
 test-results/

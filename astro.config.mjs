@@ -39,6 +39,10 @@ const contentSecurityPolicy = [
 // https://astro.build/config
 export default defineConfig({
   output: 'server',
+  // The QA suite's dev servers (qa/lanes.ts) leave out Astro's dev toolbar:
+  // its own audits ran on every page the browser tests opened, about a
+  // second of the browser's time each.
+  devToolbar: { enabled: !process.env.QA_STATE },
   vite: {
     // the QA suite's own dev server keeps a separate cache (qa/playwright.config.ts)
     cacheDir: process.env.QA_VITE_CACHE || undefined,
@@ -56,6 +60,11 @@ export default defineConfig({
   },
   adapter: cloudflare({
     imageService: 'compile',
+    // The QA suite runs a dev server per lane, each with its own local
+    // database (qa/lanes.ts), started at once: without the debugger, which
+    // they'd race each other for (port 9229). Everyone else uses
+    // .wrangler/state.
+    ...(process.env.QA_STATE ? { persistState: { path: process.env.QA_STATE }, inspectorPort: false } : {}),
   }),
   env: {
     schema: {

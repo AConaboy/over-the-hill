@@ -21,9 +21,13 @@ for (const [label, size] of [["phone", PHONE], ["laptop", LAPTOP]] as const) {
       // The email preview frame (admin Emails) is sandboxed with no scripts, so
       // axe can't run in it; it shows an email, not the site.
       await page.route("**/api/admin/emails/*/preview", (route) => route.fulfill({ body: "", contentType: "text/html" }));
+      // Legacy mode runs axe in the page itself: a quarter quicker, without
+      // a second page to collect each frame's results in. Frames from other
+      // sites (the Google map) go unchecked, as they're not ours to fix.
       const { violations } = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
         .exclude("iframe[name=email-preview]")
+        .setLegacyMode(true)
         .analyze();
       const report = violations.map((v) => `${v.id} (${v.impact}): ${v.help}\n${v.nodes.map((n) => `  ${n.target.join(" ")} — ${n.failureSummary?.split("\n").slice(1).join("; ")}`).join("\n")}`);
       expect(report, report.join("\n\n")).toEqual([]);
