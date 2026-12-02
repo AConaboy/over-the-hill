@@ -110,6 +110,22 @@ test("the privacy notice has its own page, linked from the form and the footer",
   checkErrors();
 });
 
+test("the About page is in the navigation, with the invitation, the questions and the venue photo", async ({ page }) => {
+  const checkErrors = watchForErrors(page);
+  await page.goto("/location");
+  await Promise.all([page.waitForURL("**/about"), page.locator(".main-navigation").getByRole("link", { name: "About" }).click()]);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("About");
+  await expect(page.getByText(/You are cordially invited to Over the Hill/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Schedule for the weekend?" })).toBeVisible();
+  await expect(page.locator("#about-schedule").getByRole("heading", { level: 3, name: "Sunday" })).toBeVisible();
+  await expect(page.locator("#about-food").getByText(/no outside alcohol/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "When can I buy a ticket?" })).toBeVisible();
+  await expect(page.locator("#about-where").getByRole("link", { name: "here" })).toHaveAttribute("href", "/location");
+  await expect(page.getByAltText(/Out to Grass at dusk/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Complete your RSVP" })).toHaveAttribute("href", "/rsvp");
+  checkErrors();
+});
+
 test("an expired link and a made-up link get friendly pages", async ({ page }) => {
   await page.goto("/rsvp/qa-token-expired");
   await expect(page.getByRole("heading", { name: "This link has expired" })).toBeVisible();
