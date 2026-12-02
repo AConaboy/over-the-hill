@@ -78,6 +78,12 @@ export interface Guest {
   /** 0/1: can pay while payments are closed, for testing payments in
    * production (migrations/0024). Set by hosts only. */
   test_payer: number;
+  /** Plus ones (migrations/0027, src/lib/plusOnes.ts): who invited them,
+   * how many steps from the hosts' own guests (0), and a host's own number
+   * of plus ones for them (null = the default). */
+  invited_by_guest_id: string | null;
+  plus_one_level: number;
+  plus_ones_allowed: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -88,17 +94,17 @@ export interface GuestWithInviters extends Guest {
 
 const TOKEN_EXPIRY_DAYS = 30;
 
-function newId(): string {
+export function newId(): string {
   return crypto.randomUUID();
 }
 
-function nowIso(): string {
+export function nowIso(): string {
   return new Date().toISOString();
 }
 
 /** 30 days from now. Set when a link is sent (and when one's made, though
  * that only counts once it's sent: see linkExpiresAt). */
-function newExpiry(): string {
+export function newExpiry(): string {
   const expires = new Date();
   expires.setDate(expires.getDate() + TOKEN_EXPIRY_DAYS);
   return expires.toISOString();
@@ -389,6 +395,7 @@ export const GUEST_KINDS = {
   lifts: { label: "Lift share", where: `g.lift is not null and ${ATTENDING}` },
   glamping: { label: "Glamping interest", where: `g.glamping is not null and ${ATTENDING}` },
   cancelled: { label: "Cancelled", where: "g.status = 'cancelled'" },
+  plusOnes: { label: "Plus ones", where: "g.plus_one_level > 0" },
   phase1: { label: "Phase 1", where: "g.invite_phase = '1'" },
   phase2: { label: "Phase 2", where: "g.invite_phase = '2'" },
   phase3: { label: "Phase 3", where: "g.invite_phase = '3'" },
@@ -647,6 +654,8 @@ export interface EditGuestInput extends PerformerInput {
   glamping: Glamping | null;
   invitePhase: InvitePhase | null;
   inviterNames: string[];
+  /** A host's own number of plus ones for them; null = the default. */
+  plusOnesAllowed: number | null;
 }
 
 /** All writes go in one batch, so a failure part-way (e.g. mid inviter
@@ -660,8 +669,8 @@ export async function updateGuestAsAdmin(id: string, input: EditGuestInput, acto
   await db.batch([
     await rsvpFieldsStatement(db, id, existing.ticket_ref, input),
     db
-      .prepare("update guests set name = ?, is_performer = ?, amount_due_pence = ?, invite_phase = ?, test_payer = ? where id = ?")
-      .bind(input.name, ...performerColumns(input), input.invitePhase, input.testPayer ? 1 : 0, id),
+      .prepare("update guests set name = ?, is_performer = ?, amount_due_pence = ?, invite_phase = ?, test_payer = ?, plus_ones_allowed = ? where id = ?")
+      .bind(input.name, ...performerColumns(input), input.invitePhase, input.testPayer ? 1 : 0, input.plusOnesAllowed, id),
     // A performer's price may have changed, which can change their status.
     refreshPaymentStatusStatement(db, id),
     db.prepare("delete from guest_inviters where guest_id = ?").bind(id),
@@ -691,6 +700,7 @@ function changedFields(existing: Guest, existingInviters: string[], input: EditG
     ["performer", existing.is_performer === 1, input.isPerformer],
     ["phase", existing.invite_phase, input.invitePhase],
     ["test payer", existing.test_payer === 1, input.testPayer],
+    ["plus ones", existing.plus_ones_allowed, input.plusOnesAllowed],
     ["price", existing.is_performer === 1 ? existing.amount_due_pence : null, input.isPerformer ? input.amountDuePence : null],
   ];
   return pairs.filter(([, a, b]) => (a ?? null) !== (b ?? null)).map(([label]) => label);

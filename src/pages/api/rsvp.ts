@@ -4,6 +4,7 @@ import {
   markConfirmationEmailSent,
   markRegistered,
   getGuestById,
+  getGuestByToken,
   canSendConfirmationEmail,
   CAMPING_VALUES,
   VEHICLE_VALUES,
@@ -16,6 +17,7 @@ import { getPaymentSettings } from "../../lib/settings";
 import { nextPayment, type NextPayment } from "../../lib/payments";
 import { isStripeConfigured } from "../../lib/stripe";
 import { startCheckout } from "../../lib/checkout";
+import { hasPlaceToComeBack } from "../../lib/plusOnes";
 import { choiceField, LONG_TEXT_MAX, smallNumberField, textField } from "../../lib/forms";
 
 export const prerender = false;
@@ -30,6 +32,13 @@ export const POST: APIRoute = async ({ request, redirect }) => {
   const attendance = choiceField(form, "attendance", ["yes", "no"] as const);
   if (!attendance) {
     return redirect(rsvpUrl, 303);
+  }
+
+  // A plus one who said no gave their place back; coming after all needs
+  // their inviter to have one free (src/lib/plusOnes.ts).
+  if (attendance === "yes") {
+    const current = await getGuestByToken(token);
+    if (current && !(await hasPlaceToComeBack(current))) return redirect(`${rsvpUrl}?noplace=1#rsvp-status`, 303);
   }
 
   const result = await submitRsvp(token, {

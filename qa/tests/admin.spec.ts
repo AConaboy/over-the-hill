@@ -110,6 +110,39 @@ test("editing a guest records it in their history, and shows when their link wor
     .toEqual({ invite_phase: "3", arrival_day: "sat" });
 });
 
+test("plus ones: the defaults on Payments, and a host's own number for one guest", async ({ page }) => {
+  const checkErrors = watchForErrors(page);
+  await page.goto("/admin/payments");
+  const form = page.locator("form#plus-ones");
+  await expect(page.locator("#plusOnesDefault")).toHaveValue("1");
+  await expect(page.locator("#plusOneLevels")).toHaveValue("0");
+  await page.fill("#plusOnesDefault", "2");
+  await page.fill("#plusOneLevels", "1");
+  await Promise.all([page.waitForNavigation(), form.getByRole("button", { name: "Save plus one settings" }).click()]);
+  await expect(form).toContainText("Saved.");
+  await expect(page.locator("#plusOnesDefault")).toHaveValue("2");
+  expect(sql("select key, value from settings where key in ('plus_ones_default', 'plus_one_levels') order by key"))
+    .toEqual([{ key: "plus_one_levels", value: "1" }, { key: "plus_ones_default", value: "2" }]);
+  // back to the defaults, for the tests after this one
+  await page.fill("#plusOnesDefault", "1");
+  await page.fill("#plusOneLevels", "0");
+  await Promise.all([page.waitForNavigation(), form.getByRole("button", { name: "Save plus one settings" }).click()]);
+
+  // a free performer has paid nothing, so no plus ones, until a host gives them some
+  await page.goto("/admin/guests/qa-performer/edit");
+  await expect(page.locator("#plus-ones")).toContainText("Can't invite any plus ones right now.");
+  await page.fill("#plusOnesAllowed", "2");
+  await Promise.all([page.waitForNavigation(), page.locator("form.rsvp-form").first().locator("button[type=submit]").click()]);
+  await page.goto("/admin/guests/qa-performer/edit");
+  await expect(page.locator("#plusOnesAllowed")).toHaveValue("2");
+  await expect(page.locator("#plus-ones")).toContainText("Can have 2; 2 left to invite.");
+  await expect(page.locator(".admin-history li").first()).toContainText("Changed plus ones");
+  // and their own page offers it
+  await page.goto("/rsvp/qa-token-performer");
+  await expect(page.locator("#plus-ones")).toContainText("You can invite 2 plus ones.");
+  checkErrors();
+});
+
 test("a host can make a guest a test payer, and it shows in the list, their history and on Payments", async ({ page }) => {
   const checkErrors = watchForErrors(page);
   const save = () => Promise.all([page.waitForNavigation(), page.locator("form.rsvp-form").first().locator("button[type=submit]").click()]);

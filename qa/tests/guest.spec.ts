@@ -139,3 +139,83 @@ test("a guest can have their link emailed to them", async ({ page }) => {
   await Promise.all([page.waitForNavigation(), page.getByRole("button", { name: "Email me my link" }).click()]);
   expect(new URL(page.url()).searchParams.get("sent")).toBe("1");
 });
+
+// Plus ones (src/lib/plusOnes.ts): QA Yes has paid a deposit, so by default
+// they can invite one.
+test("plus ones: invite one, send their link, and get the place back when they can't come", async ({ page, browser }) => {
+  const checkErrors = watchForErrors(page);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/rsvp/qa-token-yes");
+  const card = page.locator("#plus-ones");
+  await expect(card.getByRole("heading", { name: "Your plus ones" })).toBeVisible();
+  await expect(card).toContainText("You can invite 1 plus one.");
+
+  await page.fill("#plus-one-name", "QA Plusone Qatest");
+  await Promise.all([page.waitForNavigation(), card.getByRole("button", { name: "Invite a plus one" }).click()]);
+  await expect(card).toContainText("Added QA Plusone Qatest");
+  await expect(card).toContainText("QA Plusone Qatest: Not opened yet");
+  await expect(card).toContainText("You've used your place.");
+  await expect(page.locator("#plus-one-name")).toHaveCount(0);   // no places left, so no box
+  const plusOne = sql<{ id: string; token: string; plus_one_level: number; invite_sent_at: string | null }>(
+    "select id, token, plus_one_level, invite_sent_at from guests where name = 'QA Plusone Qatest' and invited_by_guest_id = 'qa-yes'",
+  );
+  expect(plusOne).toHaveLength(1);
+  expect(plusOne[0].plus_one_level).toBe(1);
+  expect(plusOne[0].invite_sent_at).not.toBeNull();             // their 30 days start now
+
+  // the message to send them, with their own link
+  await card.getByRole("button", { name: "Copy invite message" }).click();
+  await expect(card.getByRole("button", { name: "Copied!" })).toBeVisible();
+  const message = await page.evaluate(() => navigator.clipboard.readText());
+  expect(message).toContain("Hi QA! QA has invited you to Over the Hill as their plus one");
+  expect(message).toContain(`/rsvp/${plusOne[0].token}`);
+
+  // their link works like any guest's, and they can't invite anyone (levels: 0)
+  const theirs = await (await browser.newContext()).newPage();
+  await theirs.goto(`/rsvp/${plusOne[0].token}?edit=1`);
+  await expect(theirs.getByRole("heading", { level: 1 })).toContainText("QA, you are invited to");
+  await theirs.fill("#email", "delivered@resend.dev");
+  await theirs.selectOption("#attendance", "no");
+  await Promise.all([theirs.waitForNavigation(), theirs.locator("form.rsvp-form button[type=submit]").click()]);
+  await expect(theirs.getByRole("heading", { name: "You've told us you can't make it" })).toBeVisible();
+
+  // saying no gives the place back
+  await page.reload();
+  await expect(card).toContainText("QA Plusone Qatest: Can't make it, so your place is free again");
+  await page.fill("#plus-one-name", "QA Second Qatest");
+  await Promise.all([page.waitForNavigation(), card.getByRole("button", { name: "Invite a plus one" }).click()]);
+  await expect(card).toContainText("Added QA Second Qatest");
+
+  // so the first one can't take it back by changing their answer
+  await theirs.goto(`/rsvp/${plusOne[0].token}?edit=1`);
+  await theirs.selectOption("#attendance", "yes");
+  await Promise.all([theirs.waitForNavigation(), theirs.locator("form.rsvp-form button[type=submit]").click()]);
+  await expect(theirs.getByRole("heading", { name: "Your place has gone" })).toBeVisible();
+  expect(sql<{ attendance: string }>(`select attendance from guests where id = '${plusOne[0].id}'`)[0].attendance).toBe("no");
+
+  // withdrawing an unanswered invite stops its link and frees the place
+  const second = sql<{ token: string }>("select token from guests where name = 'QA Second Qatest'")[0];
+  page.once("dialog", (dialog) => dialog.accept());
+  await Promise.all([
+    page.waitForNavigation(),
+    card.locator("li", { hasText: "QA Second Qatest" }).getByRole("button", { name: "Withdraw invite" }).click(),
+  ]);
+  await expect(card).toContainText("Invite withdrawn");
+  expect(sql("select 1 from guests where name = 'QA Second Qatest'")).toHaveLength(0);
+  await theirs.goto(`/rsvp/${second.token}`);
+  await expect(theirs.getByRole("heading", { level: 1 })).not.toContainText("you are invited");
+  await expect(page.locator("#plus-one-name")).toBeVisible();
+
+  // hosts see who's whose
+  await page.goto("/admin?kind=plusOnes");
+  await expect(page.locator(".admin-guests")).toContainText("Plus one of QA Yes Qatest");
+  checkErrors();
+});
+
+test("plus ones: before paying, a guest is told they'll be able to bring someone", async ({ page }) => {
+  await page.goto("/rsvp/qa-token-due");   // said yes, nothing paid yet
+  const card = page.locator("#plus-ones");
+  await expect(card.getByRole("heading", { name: "Bringing someone?" })).toBeVisible();
+  await expect(card).toContainText("Once you've paid towards your ticket, you'll be able to invite 1 plus one");
+  await expect(page.locator("#plus-one-name")).toHaveCount(0);
+});

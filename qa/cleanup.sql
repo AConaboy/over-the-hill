@@ -10,3 +10,6 @@ delete from content_fields where page_slug = 'email:deposit-due'
 
 -- A queued email the admin test left, if it failed.
 delete from email_queue where id like 'qa-%';
+
+-- The admin test's plus one settings (the defaults have no rows).
+delete from settings where key in ('plus_ones_default', 'plus_one_levels');

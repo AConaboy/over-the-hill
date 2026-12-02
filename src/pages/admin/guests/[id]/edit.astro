@@ -10,6 +10,7 @@ import { overpaidBy, ticketPrice } from "../../../../lib/payments";
 import { formatPence } from "../../../../lib/money";
 import { inviteMessage } from "../../../../lib/site";
 import { SITE_URL } from "astro:env/server";
+import { getPlusOneSettings, listPlusOnes, placesUsed, plusOneAllowance, PLUS_ONES_MAX } from "../../../../lib/plusOnes";
 
 const { id } = Astro.params;
 const guest = id ? await getGuestById(id) : null;
@@ -22,6 +23,18 @@ const price = guest ? ticketPrice(guest, settings) : null;
 const paid = guest?.amount_paid_pence ?? 0;
 const cancelled = guest?.status === "cancelled";
 const overpaid = guest ? overpaidBy(guest, settings) : 0;
+// Plus ones (src/lib/plusOnes.ts): who invited them, who they've invited,
+// and how many more they can.
+const plusOneSettings = await getPlusOneSettings();
+const plusOnes = guest ? await listPlusOnes(guest.id) : [];
+const invitedBy = guest?.invited_by_guest_id ? await getGuestById(guest.invited_by_guest_id) : null;
+const plusOneLimit = guest ? plusOneAllowance(guest, plusOneSettings) : 0;
+const defaultPlusOnes = guest && guest.plus_one_level <= plusOneSettings.levels ? plusOneSettings.perGuest : 0;
+const plusOneProgress = (p: (typeof plusOnes)[number]) =>
+  p.status === "cancelled" ? "place cancelled"
+    : p.attendance === "yes" ? (p.registered_at ? "on the list" : "said yes, not paid")
+    : p.attendance === "no" ? "not coming (place free again)"
+    : p.status === "viewed" ? "opened, no reply" : "not opened";
 
 const PAYMENT_MESSAGES: Record<string, string> = {
   recorded: "Recorded.",
@@ -100,6 +113,26 @@ const formatDateTime = (iso: string) =>
               (or balance) set on Payments, using the live Stripe account, even
               with the boxes there unticked. Refund the payment in Stripe
               afterwards and record the refund here.
+            </p>
+
+            <div class="form-field">
+              <label for="plusOnesAllowed">Plus ones</label>
+              <input
+                id="plusOnesAllowed"
+                name="plusOnesAllowed"
+                type="number"
+                min="0"
+                max={PLUS_ONES_MAX}
+                inputmode="numeric"
+                value={guest.plus_ones_allowed ?? ""}
+                placeholder={`Default (${defaultPlusOnes})`}
+                aria-describedby="plusOnesHelp"
+              />
+            </div>
+            <p class="form-field-help" id="plusOnesHelp">
+              Leave blank for the default: {defaultPlusOnes} once they've paid something
+              {guest.plus_one_level > plusOneSettings.levels && " (none, as they're a plus one themselves)"}.
+              A number here applies whether they've paid or not, as long as they're coming; 0 means none.
             </p>
 
             <div class="form-field">
@@ -229,6 +262,26 @@ const formatDateTime = (iso: string) =>
               </button>
               <SentToggle guestId={guest.id} sentAt={guest.invite_sent_at} back={`/admin/guests/${guest.id}/edit`} anchor="invite" />
             </div>
+          </section>
+
+          <section id="plus-ones" class="content-block admin-payments">
+            <h2>Plus ones</h2>
+            {invitedBy && (
+              <p>Plus one of <a class="text-link" href={`/admin/guests/${invitedBy.id}/edit`}>{invitedBy.name}</a>.</p>
+            )}
+            {!invitedBy && guest.plus_one_level > 0 && <p>A plus one (whoever invited them has been deleted).</p>}
+            <p>
+              {plusOneLimit > 0
+                ? `Can have ${plusOneLimit}; ${Math.max(0, plusOneLimit - placesUsed(plusOnes))} left to invite.`
+                : "Can't invite any plus ones right now."}
+            </p>
+            {plusOnes.length > 0 && (
+              <ul class="information-list">
+                {plusOnes.map((p) => (
+                  <li><a class="text-link" href={`/admin/guests/${p.id}/edit`}>{p.name}</a>: {plusOneProgress(p)}</li>
+                ))}
+              </ul>
+            )}
           </section>
 
           <section id="payments" class="content-block admin-payments">

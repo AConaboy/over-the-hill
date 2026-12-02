@@ -776,6 +776,56 @@ main:has(> .page-hero) {
   text-align: center;
 }
 
+/* A guest's plus ones (PlusOnes.astro): each one's name and progress, and
+   while they haven't replied, their link with buttons to copy it. */
+.plus-ones-message {
+  font-weight: 700;
+}
+
+.plus-ones-list {
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.plus-ones-list li {
+  padding: 0.9rem 0;
+  border-top: 2px solid var(--ink);
+}
+
+.plus-ones-list li:last-child {
+  border-bottom: 2px solid var(--ink);
+}
+
+.plus-one-name {
+  margin: 0 0 0.5rem;
+}
+
+.plus-one-link {
+  width: 100%;
+  margin-bottom: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border: 2px solid var(--ink);
+  border-radius: 0.5rem;
+  background: white;
+  font-size: 0.85rem;
+}
+
+.plus-one-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: center;
+}
+
+.plus-one-actions form {
+  margin: 0;
+}
+
+.plus-one-form {
+  margin-top: 0;
+}
+
 .link-button {
   padding: 0;
   border: 0;

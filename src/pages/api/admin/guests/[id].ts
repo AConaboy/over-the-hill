@@ -13,6 +13,7 @@ import {
 import { getPaymentSettings } from "../../../../lib/settings";
 import { nextPayment } from "../../../../lib/payments";
 import { isStripeConfigured } from "../../../../lib/stripe";
+import { PLUS_ONES_MAX } from "../../../../lib/plusOnes";
 import { checkboxField, choiceField, inviterNamesField, LONG_TEXT_MAX, performerFields, smallNumberField, textField } from "../../../../lib/forms";
 
 export const prerender = false;
@@ -52,6 +53,8 @@ export const POST: APIRoute = async ({ params, request, redirect, locals }) => {
     glamping: choiceField(form, "glamping", GLAMPING_VALUES),
     invitePhase: choiceField(form, "invitePhase", INVITE_PHASES),
     inviterNames: inviterNamesField(form, "inviterNames"),
+    // blank: the default number (src/lib/plusOnes.ts)
+    plusOnesAllowed: smallNumberField(form, "plusOnesAllowed", PLUS_ONES_MAX),
   }, locals.hostEmail ?? "a host");
 
   // Same rule as a guest's own RSVP: marking someone attending registers

@@ -1,0 +1,121 @@
+---
+// A guest's plus ones, on their own page (src/lib/plusOnes.ts): how many
+// they can invite, each one's own link to send (as hosts do from admin),
+// how they're getting on, and a box to add another. Before they've paid,
+// just a note that they'll be able to.
+import { SITE_URL } from "astro:env/server";
+import { asset } from "../lib/assets";
+import { isLinkExpired, type Guest } from "../lib/guests";
+import { listPlusOnes, placesUsed, plusOneAllowance, type PlusOne, type PlusOneSettings } from "../lib/plusOnes";
+import { plusOneMessage } from "../lib/site";
+
+interface Props {
+  guest: Guest;
+  settings: PlusOneSettings;
+}
+
+const { guest, settings } = Astro.props;
+const allowance = plusOneAllowance(guest, settings);
+const onceTheyPay = plusOneAllowance(guest, settings, { assumePaid: true });
+const plusOnes = await listPlusOnes(guest.id);
+const free = Math.max(0, allowance - placesUsed(plusOnes));
+const plural = (n: number) => `${n} plus ${n === 1 ? "one" : "ones"}`;
+
+const params = Astro.url.searchParams;
+const newId = params.get("new");
+const added = params.get("plusone") === "added" ? plusOnes.find((p) => p.id === newId) : undefined;
+const MESSAGES: Record<string, string> = {
+  withdrawn: "Invite withdrawn: their link no longer works, and the place is free again.",
+  replied: "That invite couldn't be withdrawn: they've already replied.",
+  full: "You've no places left, so they weren't added.",
+  noname: "Enter their name to invite them.",
+};
+const message = MESSAGES[params.get("plusone") ?? ""];
+
+function progress(p: PlusOne): string {
+  if (p.status === "cancelled") return "Place cancelled";
+  if (isLinkExpired(p)) return "Their link has expired: ask a host for a new one";
+  if (p.attendance === "yes") return p.registered_at ? "Coming 🎉" : "Said yes, still to pay";
+  if (p.attendance === "no") return "Can't make it, so your place is free again";
+  return p.status === "viewed" ? "Opened their invite, no reply yet" : "Not opened yet";
+}
+const linkFor = (p: PlusOne) => new URL(`/rsvp/${p.token}`, SITE_URL).toString();
+const show = allowance > 0 || plusOnes.length > 0;
+---
+
+{show && (
+  <article class="content-block plus-ones" id="plus-ones">
+    <h2>Your plus ones</h2>
+    {message && <p class="plus-ones-message" role="status">{message}</p>}
+    {added && (
+      <p class="plus-ones-message" role="status">
+        Added {added.name}. Now send them their link: copy the message below and
+        send it however you like.
+      </p>
+    )}
+    <p>
+      {allowance === 0
+        ? "You can't invite any more plus ones."
+        : free === 0
+          ? `You've used ${allowance === 1 ? "your place" : `all ${allowance} of your places`}.`
+          : `You can invite ${plural(allowance)}${plusOnes.length ? `: ${free} ${free === 1 ? "place" : "places"} left` : ""}.`}
+      {" "}They each get their own link, to RSVP and pay for their own ticket.
+    </p>
+
+    {plusOnes.length > 0 && (
+      <ul class="plus-ones-list">
+        {plusOnes.map((p) => {
+          const link = linkFor(p);
+          const canSend = p.attendance === "pending" && p.status !== "cancelled" && !isLinkExpired(p);
+          return (
+            <li id={`plus-one-${p.id}`}>
+              <p class="plus-one-name"><strong>{p.name}</strong>: {progress(p)}</p>
+              {canSend && (
+                <>
+                  <label class="visually-hidden" for={`link-${p.id}`}>{p.name}'s link</label>
+                  <input id={`link-${p.id}`} class="plus-one-link" type="text" readonly value={link} />
+                  <div class="plus-one-actions">
+                    <button type="button" class="button" data-copy={plusOneMessage(p.name, guest.name, link)} data-copied="Invite message copied">
+                      Copy invite message
+                    </button>
+                    <button type="button" class="button button-secondary" data-copy={link} data-copied="Link copied">
+                      Copy link
+                    </button>
+                    <form method="POST" action="/api/plus-ones/withdraw" data-confirm={`Withdraw ${p.name}'s invite? Their link will stop working.`}>
+                      <input type="hidden" name="token" value={guest.token} />
+                      <input type="hidden" name="plusOneId" value={p.id} />
+                      <button type="submit" class="link-button">Withdraw invite</button>
+                    </form>
+                  </div>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    )}
+
+    {free > 0 && (
+      <form class="rsvp-form plus-one-form" method="POST" action="/api/plus-ones/add">
+        <input type="hidden" name="token" value={guest.token} />
+        <div class="form-field">
+          <label for="plus-one-name">Their full name</label>
+          <input id="plus-one-name" name="name" type="text" autocomplete="off" maxlength="100" required />
+        </div>
+        <button class="button" type="submit">Invite a plus one</button>
+      </form>
+    )}
+  </article>
+)}
+
+{!show && onceTheyPay > 0 && (
+  <article class="content-block plus-ones" id="plus-ones">
+    <h2>Bringing someone?</h2>
+    <p>
+      Once you've paid towards your ticket, you'll be able to invite
+      {" "}{plural(onceTheyPay)} from this page.
+    </p>
+  </article>
+)}
+
+{plusOnes.length > 0 && <script is:inline src={asset("/js/plus-ones.js")} defer></script>}
