@@ -74,6 +74,11 @@ export async function startCheckout(guest: Guest): Promise<StartCheckoutResult> 
           },
         },
       ],
+      // Amex and Discover/Diners cost more to take than Visa and Mastercard,
+      // so Checkout turns them away and asks for another card.
+      payment_method_options: {
+        card: { restrictions: { brands_blocked: ["american_express", "discover_global_network"] } },
+      },
       client_reference_id: guest.ticket_ref ?? undefined,
       metadata: { app: CHECKOUT_APP, guest_id: guest.id, kind: next.kind },
       payment_intent_data: { metadata: { app: CHECKOUT_APP, guest_id: guest.id, kind: next.kind } },
