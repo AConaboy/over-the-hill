@@ -66,6 +66,40 @@ test("Copy message copies the invite and ticks Sent, without reloading", async (
   expect(sql("select 1 from guests where id = 'qa-unsent' and invite_sent_at is not null")).toHaveLength(1);
 });
 
+test("payment follow-ups: counts and filters, marking someone followed up, and the CSV column", async ({ page }) => {
+  const checkErrors = watchForErrors(page);
+  sql("update guests set payment_followed_up_at = null where id = 'qa-due'");
+  try {
+    await page.goto("/admin?q=Qatest");
+    const line = page.locator(".admin-followup-line");
+    await expect(line).toContainText("Coming but not paid anything yet:");
+    await line.getByRole("link", { name: /not followed up yet/ }).click();
+    await expect(page).toHaveURL(/kind=notFollowedUp/);
+    const before = await names(page);
+    expect(before).toContain("QA Due Qatest");
+
+    // marked followed up (the tick box's no-JavaScript form posts here too)
+    const origin = new URL(page.url()).origin;
+    const response = await page.request.post("/api/admin/guests/qa-due/followed-up", {
+      form: { sent: "1", how: "copied" }, headers: { Origin: origin, Accept: "application/json" },
+    });
+    expect(await response.json()).toEqual({ ok: true, sent: true });
+    await page.goto("/admin?q=Qatest&kind=followedUp");
+    expect(await names(page)).toContain("QA Due Qatest");
+    await page.goto("/admin?q=Qatest&kind=notFollowedUp");
+    expect(await names(page)).not.toContain("QA Due Qatest");
+    expect(sql("select 1 from guest_events where guest_id = 'qa-due' and action = 'payment_followup' and detail like '%copied the reminder%'")).toHaveLength(1);
+
+    // the CSV says when
+    const csv = await (await page.request.get("/api/admin/export.csv")).text();
+    expect(csv.split("\n")[0]).toContain("Followed up about paying");
+  } finally {
+    sql("update guests set payment_followed_up_at = null where id = 'qa-due'");
+    sql("delete from guest_events where guest_id = 'qa-due' and action = 'payment_followup'");
+  }
+  checkErrors();
+});
+
 test("the Sent tick box saves in place and the page doesn't jump", async ({ page }) => {
   await page.goto("/admin?q=QA%20Unsent%20Qatest");
   const toggle = row(page, "QA Unsent Qatest").locator(".sent-toggle");

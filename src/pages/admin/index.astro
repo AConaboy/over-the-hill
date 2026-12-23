@@ -21,8 +21,9 @@ import {
 } from "../../lib/guests";
 import { formatPence } from "../../lib/money";
 import { getPaymentSettings } from "../../lib/settings";
-import { overpaidBy, ticketPrice } from "../../lib/payments";
-import { inviteMessage } from "../../lib/site";
+import { nextPayment, overpaidBy, ticketPrice } from "../../lib/payments";
+import { isStripeConfigured } from "../../lib/stripe";
+import { inviteMessage, paymentReminderMessage } from "../../lib/site";
 import { openIssueCount } from "../../lib/importIssues";
 import { inviterNamesById } from "../../lib/plusOnes";
 import { emailOverview, timeAgo } from "../../lib/emailLog";
@@ -53,6 +54,7 @@ const emailProblems = [
   emails.queued > 0 && `${emails.queued} ${emails.queued === 1 ? "email" : "emails"} waiting`,
   emails.failedLast7d > 0 && `${emails.failedLast7d} failed`,
 ].filter(Boolean).join(", ");
+const stripeConfigured = isStripeConfigured();
 // Where this page is, to come back to after marking an invite sent.
 const here = Astro.url.pathname + Astro.url.search;
 const filtered = kind !== "all" || !!phase || !!inviterFilter || !!q;
@@ -160,6 +162,15 @@ function performerNote(guest: GuestWithInviters): string | null {
         ))}
       </nav>
 
+      {counts.nothingPaid > 0 && (
+        <p class="admin-followup-line">
+          Coming but not paid anything yet: {counts.nothingPaid}.{" "}
+          <a class:list={["text-link", { "is-current": kind === "notFollowedUp" }]} href="/admin?kind=notFollowedUp">{counts.notFollowedUp} not followed up yet</a>
+          {" · "}
+          <a class:list={["text-link", { "is-current": kind === "followedUp" }]} href="/admin?kind=followedUp">{counts.followedUp} followed up</a>
+        </p>
+      )}
+
       <form method="GET" action="/admin" class="admin-filterbar" role="search">
         <div class="admin-filter admin-filter-search">
           <label for="q" class="visually-hidden">Search</label>
@@ -210,7 +221,7 @@ function performerNote(guest: GuestWithInviters): string | null {
             <tr>
               <th>Guest</th>
               <th>Status</th>
-              <th>Invite</th>
+              <th>Messages</th>
               <th><span class="visually-hidden">Edit</span></th>
             </tr>
           </thead>
@@ -230,6 +241,10 @@ function performerNote(guest: GuestWithInviters): string | null {
               const contact = [guest.email, guest.phone].filter(Boolean).join(" · ");
               const activity = lastActivity(guest);
               const payment = paymentSummary(guest);
+              // Something to pay right now: a reminder to copy, and a tick
+              // box for having followed them up.
+              const nextDue = nextPayment(guest, paymentSettings, stripeConfigured);
+              const due = nextDue.kind === "none" ? null : nextDue;
               return (
                 <tr data-invite-cell id={`guest-${guest.id}`}>
                   <td class="admin-guest">
@@ -254,7 +269,8 @@ function performerNote(guest: GuestWithInviters): string | null {
                       type="button"
                       class="admin-copy-button"
                       data-copy-invite={inviteMessage(guest.name, link)}
-                      data-sent-url={`/api/admin/guests/${guest.id}/sent`}
+                      data-toggle={`invite-toggle-${guest.id}`}
+                data-copied="Invite message copied"
                       title="Copy the invite message with their link, to paste into a chat"
                     >
                       Copy message
@@ -263,12 +279,28 @@ function performerNote(guest: GuestWithInviters): string | null {
                       type="button"
                       class="admin-copy-button"
                       data-copy-invite={link}
-                      data-sent-url={`/api/admin/guests/${guest.id}/sent`}
+                      data-toggle={`invite-toggle-${guest.id}`}
+                data-copied="Link copied"
                       title="Copy just their personal link"
                     >
                       Copy link
                     </button>
                     <SentToggle guestId={guest.id} sentAt={guest.invite_sent_at} back={here} anchor={`guest-${guest.id}`} />
+                    {due && (
+                      <div class="admin-followup">
+                        <button
+                          type="button"
+                          class="admin-copy-button"
+                          data-copy-invite={paymentReminderMessage(guest.name, due, guest.amount_paid_pence ?? 0, link)}
+                          data-toggle={`followup-toggle-${guest.id}`}
+                          data-copied="Payment reminder copied"
+                          title="Copy a friendly reminder to pay, with their link, to paste into a chat"
+                        >
+                          Copy reminder
+                        </button>
+                        <SentToggle kind="followup" guestId={guest.id} sentAt={guest.payment_followed_up_at} back={here} anchor={`guest-${guest.id}`} />
+                      </div>
+                    )}
                   </td>
                   <td class="admin-edit">
                     <a class="text-link" href={`/admin/guests/${guest.id}/edit`}>Edit</a>

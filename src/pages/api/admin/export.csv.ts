@@ -20,7 +20,7 @@ export const GET: APIRoute = async () => {
       "Name", "Invited by", "Plus one of", "Status", "Attending", "Email", "Phone",
       "Arrival", "Departure", "Camping", "Vehicle", "Lift", "Lift from", "Spare seats", "Glamping pod",
       "Dietary", "Accessibility", "Notes", "Performer",
-      "Price (£)", "Paid (£)", "Payment", "On the list since", "Ticket", "Checked in",
+      "Price (£)", "Paid (£)", "Payment", "Followed up about paying", "On the list since", "Ticket", "Checked in",
       "Invite sent", "Link", "Link expires",
     ],
     ...guests.map((g) => [
@@ -29,7 +29,7 @@ export const GET: APIRoute = async () => {
       label(CAMPING_LABELS, g.camping), label(VEHICLE_LABELS, g.vehicle),
       label(LIFT_LABELS, g.lift), g.lift_from, g.lift_seats, label(GLAMPING_LABELS, g.glamping),
       g.dietary, g.accessibility, g.notes, g.is_performer === 1 ? "Yes" : "No",
-      pounds(ticketPrice(g, settings)), pounds(g.amount_paid_pence ?? 0), g.payment_status, g.registered_at, g.ticket_ref, g.checked_in_at,
+      pounds(ticketPrice(g, settings)), pounds(g.amount_paid_pence ?? 0), g.payment_status, g.payment_followed_up_at, g.registered_at, g.ticket_ref, g.checked_in_at,
       g.invite_sent_at, new URL(`/rsvp/${g.token}`, SITE_URL).toString(), linkExpiresAt(g),
     ]),
   ];

@@ -1,6 +1,7 @@
 ---
-// "Sent" as a tick box: ticked once a guest's invite has gone out (Copy
-// invite ticks it too, see /js/admin.js), and pressing it again unticks it.
+// A tick box saved by a small form: "Sent" for a guest's invite (Copy
+// message ticks it too, see /js/admin.js), or "Followed up" for a payment
+// reminder. Pressing it again unticks it.
 interface Props {
   guestId: string;
   sentAt: string | null;
@@ -8,12 +9,36 @@ interface Props {
    * the element there to land on. */
   back: string;
   anchor?: string;
+  /** Which tick box: the invite (default) or the payment follow-up. */
+  kind?: "invite" | "followup";
 }
-const { guestId, sentAt, back, anchor } = Astro.props;
+const { guestId, sentAt, back, anchor, kind = "invite" } = Astro.props;
 const date = sentAt && new Date(sentAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+const TEXT = {
+  invite: {
+    action: "sent",
+    label: "Sent",
+    on: "Invite sent. Press to mark it as not sent.",
+    off: "Press when you've sent their invite (e.g. by message).",
+  },
+  followup: {
+    action: "followed-up",
+    label: "Followed up",
+    on: "Followed up about paying. Press to mark it as not done.",
+    off: "Press when you've reminded them to pay (e.g. by message).",
+  },
+}[kind];
 ---
 
-<form class="sent-toggle-form" method="POST" action={`/api/admin/guests/${guestId}/sent`}>
+<form
+  class="sent-toggle-form"
+  id={`${kind}-toggle-${guestId}`}
+  method="POST"
+  action={`/api/admin/guests/${guestId}/${TEXT.action}`}
+  data-on-title={TEXT.on}
+  data-off-title={TEXT.off}
+  data-invite-toggle={kind === "invite" ? "" : undefined}
+>
   <input type="hidden" name="sent" value={sentAt ? "0" : "1"} />
   <input type="hidden" name="back" value={back} />
   {anchor && <input type="hidden" name="anchor" value={anchor} />}
@@ -21,9 +46,9 @@ const date = sentAt && new Date(sentAt).toLocaleDateString("en-GB", { day: "nume
     type="submit"
     class:list={["sent-toggle", { "is-on": sentAt }]}
     aria-pressed={sentAt ? "true" : "false"}
-    title={sentAt ? `Invite sent ${date}. Press to mark it as not sent.` : "Press when you've sent their invite (e.g. by message)."}
+    title={sentAt ? `${TEXT.on.split(".")[0]} ${date}.${TEXT.on.slice(TEXT.on.indexOf(".") + 1)}` : TEXT.off}
   >
     <span class="sent-box" aria-hidden="true"></span>
-    <span>Sent</span>
+    <span>{TEXT.label}</span>
   </button>
 </form>

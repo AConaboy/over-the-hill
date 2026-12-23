@@ -2720,6 +2720,24 @@ html:has(.sunrise-rays) {
   background: var(--orange);
 }
 
+/* A payment reminder under the invite buttons, for guests with something
+   to pay now */
+.admin-followup {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed #d8cfbf;
+}
+
+/* "Coming but not paid anything yet: …" above the filters */
+.admin-followup-line {
+  margin: 0.75rem 0 0;
+  font-size: 0.9rem;
+}
+
+.admin-followup-line .is-current {
+  font-weight: 700;
+}
+
 /* Admin content sits in the header's column, left-aligned: wide pages
    (lists, reports) use all of it, forms keep to a readable width. */
 .admin-main .page-content {

@@ -37,6 +37,7 @@ function guest(overrides: Partial<Guest>): Guest {
     checkout_amount_pence: null,
     checkout_expires_at: null,
     invite_sent_at: null,
+    payment_followed_up_at: null,
     lift: null,
     lift_from: null,
     lift_seats: null,
