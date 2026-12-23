@@ -239,17 +239,64 @@ test("emails waiting for Resend's daily limit show on Emails, and 'Try sending n
   const checkErrors = watchForErrors(page);
   sql(`insert into email_queue (id, guest_id, to_address, subject, html, text, created_at)
        values ('qa-queued-1', 'qa-yes', 'delivered@resend.dev', 'QA queued Qatest', '<p>hi</p>', 'hi', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`);
+  sql(`insert into email_log (id, guest_id, to_address, kind, subject, status, error, created_at, updated_at)
+       values ('qa-queued-1', 'qa-yes', 'delivered@resend.dev', 'confirmation', 'QA queued Qatest', 'queued', 'daily_quota_exceeded',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`);
   try {
     await page.goto("/admin/emails");
     await expect(page.getByRole("heading", { name: "1 email is waiting to send" })).toBeVisible();
+    await expect(page.getByText(/next try at \d\d:07/)).toBeVisible();
+    await expect(page.getByRole("link", { name: /^1 Waiting to send/ })).toBeVisible();
+    // the Guests page says so too
+    await page.goto("/admin?q=Qatest");
+    await expect(page.getByRole("link", { name: /^1 email waiting/ })).toBeVisible();
+    await page.goto("/admin/emails");
     await Promise.all([page.waitForNavigation(), page.getByRole("button", { name: "Try sending now" }).click()]);
     // the local Resend key isn't a real one: the try is recorded, the email kept
     await expect(page.getByText(/Sent 0 waiting emails/)).toBeVisible();
     const row = sql<{ attempts: number; last_error: string }>("select attempts, last_error from email_queue where id = 'qa-queued-1'")[0];
     expect(row.attempts).toBe(1);
     expect(row.last_error).toBeTruthy();
+    // its log row keeps waiting, with what was said
+    const logged = sql<{ status: string; error: string }>("select status, error from email_log where id = 'qa-queued-1'")[0];
+    expect(logged.status).toBe("queued");
+    expect(logged.error).toBe(row.last_error);
   } finally {
     sql("delete from email_queue where id = 'qa-queued-1'");
+    sql("delete from email_log where id = 'qa-queued-1'");
+  }
+  checkErrors();
+});
+
+test("the email log: Emails shows what went and what failed, and Payments won't resend within a day without a tick", async ({ page }) => {
+  const checkErrors = watchForErrors(page);
+  const at = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  sql(`insert into email_log (id, guest_id, to_address, kind, subject, status, error, created_at, updated_at, host) values
+       ('qa-log-1', 'qa-due', 'delivered@resend.dev', 'payment-due', 'QA deposit due Qatest', 'sent', null, '${at}', '${at}', 'host@qa'),
+       ('qa-log-2', 'qa-yes', 'delivered@resend.dev', 'payment-due', 'QA deposit due Qatest', 'sent', null, '${at}', '${at}', 'host@qa'),
+       ('qa-log-3', 'qa-yes', 'bad@', 'confirmation', 'QA failed Qatest', 'failed', 'validation_error: bad address', '${at}', '${at}', null)`);
+  try {
+    await page.goto("/admin/emails");
+    await expect(page.locator(".email-overview")).toContainText(/"Payment due" emails to everyone last sent 2 hours ago .* to 2 guests, by host@qa/);
+    await page.getByRole("link", { name: /Failed in the last 7 days/ }).click();
+    await expect(page.getByRole("heading", { name: /^Failed: latest/ })).toBeVisible();
+    const failed = page.locator(".email-log tbody tr", { hasText: "QA failed Qatest" });
+    await expect(failed).toContainText("validation_error: bad address");
+    await expect(page.locator(".email-log tbody tr", { hasText: "QA deposit due Qatest" })).toHaveCount(0);
+
+    await page.goto("/admin?q=Qatest");
+    await expect(page.getByRole("link", { name: /\d+ failed$/ })).toBeVisible();
+
+    await page.goto("/admin/payments");
+    await expect(page.locator("#last-sent")).toContainText("Last sent 2 hours ago");
+    await expect(page.locator("#last-sent")).toHaveClass(/is-recent/);
+    // sending again within a day needs the tick (checked on the server too)
+    const origin = new URL(page.url()).origin;
+    const response = await page.request.post("/admin/payments", { form: { form: "notify" }, headers: { Origin: origin } });
+    expect(await response.text()).toContain("Nothing sent:");
+    expect(sql<{ n: number }>("select count(*) as n from email_log where kind = 'payment-due' and id not like 'qa-log-%'")[0].n).toBe(0);
+  } finally {
+    sql("delete from email_log where id like 'qa-log-%'");
   }
   checkErrors();
 });

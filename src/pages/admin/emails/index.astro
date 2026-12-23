@@ -3,12 +3,38 @@ import Layout from "../../../layouts/Layout.astro";
 import AdminHeader from "../../../components/AdminHeader.astro";
 import { EMAIL_TEMPLATES } from "../../../lib/emailContent";
 import { getEmailTexts } from "../../../lib/emailTexts";
-import { countQueuedEmails } from "../../../lib/emailQueue";
+import {
+  emailOverview,
+  recentEmails,
+  nextQueueRun,
+  timeAgo,
+  EMAIL_KIND_LABELS,
+  EMAIL_STATUS_LABELS,
+  EMAIL_STATUSES,
+  RESEND_DAILY_LIMIT,
+  type EmailStatus,
+} from "../../../lib/emailLog";
 
-const texts = await getEmailTexts();
-// Emails waiting because Resend couldn't take them yet (src/lib/emailQueue.ts).
-const waiting = await countQueuedEmails();
 const params = Astro.url.searchParams;
+const statusParam = params.get("status");
+const statusFilter = (EMAIL_STATUSES as string[]).includes(statusParam ?? "") ? (statusParam as EmailStatus) : undefined;
+const [texts, overview, emails] = await Promise.all([
+  getEmailTexts(),
+  emailOverview(),
+  recentEmails({ status: statusFilter, limit: 100 }),
+]);
+// Emails waiting because Resend couldn't take them yet (src/lib/emailQueue.ts).
+const waiting = overview.queued;
+const now = new Date();
+const londonDate = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/London" });
+const londonTime = (date: Date) => date.toLocaleTimeString("en-GB", { timeStyle: "short", timeZone: "Europe/London" });
+const STATUS_TONES: Record<EmailStatus, string> = { sent: "yes", queued: "due", failed: "no", dropped: "no" };
+const STATS: { status: EmailStatus | null; count: number; label: string }[] = [
+  { status: "sent", count: overview.sentLast24h, label: `Sent in the last 24 hours (of Resend's ${RESEND_DAILY_LIMIT} a day)` },
+  { status: "queued", count: overview.queued, label: "Waiting to send" },
+  { status: "failed", count: overview.failedLast7d, label: "Failed in the last 7 days" },
+];
 const flushed = params.get("flushed");
 const flushLeft = Number(params.get("left") ?? 0);
 const flushStopped = params.get("stopped");
@@ -17,7 +43,7 @@ const flushStopped = params.get("stopped");
 <Layout title="Emails | Over the Hill" description="Edit, preview and test the emails the site sends.">
   <main id="main" tabindex="-1" class="admin-main">
     <AdminHeader title="Emails">
-      Every email the site sends guests. Change the wording, preview it, and send yourself a test.
+      What the site has emailed guests, and what's waiting or failed. Below that, every email it sends: change the wording, preview it, and send yourself a test.
     </AdminHeader>
 
     <section class="page-content admin-content">
@@ -27,19 +53,96 @@ const flushStopped = params.get("stopped");
           {flushLeft > 0 && ` ${flushLeft} still waiting${flushStopped ? ` (Resend said: ${flushStopped})` : ""}.`}
         </p>
       )}
+      <nav class="admin-stats" aria-label="Email summary">
+        {STATS.map((stat) => (
+          <a
+            class:list={["admin-stat", { "is-current": statusFilter === stat.status }]}
+            href={`/admin/emails?status=${stat.status}#recent`}
+          >
+            <span class="admin-stat-count">{stat.count}</span>
+            <span class="admin-stat-label">{stat.label}</span>
+          </a>
+        ))}
+      </nav>
+      <ul class="information-list email-overview">
+        <li>
+          {overview.lastSent
+            ? <>Last email sent <strong>{timeAgo(overview.lastSent.at, now)}</strong> ({londonDate(overview.lastSent.at)}): {EMAIL_KIND_LABELS[overview.lastSent.kind] ?? overview.lastSent.kind}{overview.lastSent.guestName ? ` to ${overview.lastSent.guestName}` : ""}.</>
+            : "No emails sent yet."}
+        </li>
+        <li>
+          {overview.lastPaymentDueBulk
+            ? <>"Payment due" emails to everyone last sent <strong>{timeAgo(overview.lastPaymentDueBulk.at, now)}</strong> ({londonDate(overview.lastPaymentDueBulk.at)}) to {overview.lastPaymentDueBulk.count} {overview.lastPaymentDueBulk.count === 1 ? "guest" : "guests"}{overview.lastPaymentDueBulk.host ? `, by ${overview.lastPaymentDueBulk.host}` : ""}.</>
+            : <>"Payment due" emails to everyone haven't been sent yet.</>}
+          {" "}<a class="text-link" href="/admin/payments#notify">Payments →</a>
+        </li>
+        {overview.sentLast24h >= RESEND_DAILY_LIMIT && (
+          <li><strong>Resend's daily limit is used up.</strong> New emails wait in the queue and go out as it frees up.</li>
+        )}
+      </ul>
       {waiting > 0 && (
         <article class="content-block notice" id="queue">
           <h2>{waiting} {waiting === 1 ? "email is" : "emails are"} waiting to send</h2>
           <p>
-            Resend couldn't take {waiting === 1 ? "it" : "them"} yet: usually its daily limit (100 emails a day on the free
-            plan). {waiting === 1 ? "It goes" : "They go"} out automatically, in order, every hour once the limit resets.
-            Guests' answers are all saved meanwhile.
+            Resend couldn't take {waiting === 1 ? "it" : "them"} yet: usually its daily limit ({RESEND_DAILY_LIMIT} emails a day on the free
+            plan, counted over the last 24 hours). {waiting === 1 ? "It goes" : "They go"} out automatically, in order, every hour once
+            the limit frees up: next try at {londonTime(nextQueueRun(now))}.
+            {overview.oldestQueuedAt && ` Waiting since ${londonDate(overview.oldestQueuedAt)}.`}
+            {overview.queueError && ` Resend last said: ${overview.queueError}.`}
+            {" "}Guests' answers are all saved meanwhile.
           </p>
           <form method="POST" action="/api/admin/emails/flush">
             <button class="button" type="submit">Try sending now</button>
           </form>
         </article>
       )}
+      <h2 id="recent">
+        {statusFilter ? `${EMAIL_STATUS_LABELS[statusFilter]}: latest ${emails.length}` : "Latest emails"}
+      </h2>
+      {statusFilter && <p><a class="text-link" href="/admin/emails#recent">Show every status</a></p>}
+      {emails.length === 0 ? (
+        <p>Nothing here yet.</p>
+      ) : (
+        <div class="admin-table-wrapper">
+          <table class="admin-table email-log">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>To</th>
+                <th>Email</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {emails.map((email) => (
+                <tr>
+                  <td>
+                    {londonDate(email.updated_at)}
+                    {email.status === "sent" && email.updated_at !== email.created_at && (
+                      <div class="admin-sub">Waited from {londonDate(email.created_at)}</div>
+                    )}
+                  </td>
+                  <td>
+                    {email.guest_id && email.guest_name
+                      ? <a class="text-link" href={`/admin/guests/${email.guest_id}/edit`}>{email.guest_name}</a>
+                      : email.to_address}
+                  </td>
+                  <td>
+                    {EMAIL_KIND_LABELS[email.kind] ?? email.kind}
+                    <div class="admin-sub">{email.subject}{email.host ? ` · sent by ${email.host}` : ""}</div>
+                  </td>
+                  <td>
+                    <span class={`badge badge-${STATUS_TONES[email.status] ?? "muted"}`}>{EMAIL_STATUS_LABELS[email.status] ?? email.status}</span>
+                    {email.error && email.status !== "sent" && <div class="admin-sub">{email.error}</div>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <h2>Wording</h2>
       <div class="admin-table-wrapper">
         <table class="admin-table">
           <thead>

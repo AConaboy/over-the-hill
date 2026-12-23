@@ -2452,6 +2452,23 @@ html:has(.sunrise-rays) {
   background: #fbe3df;
 }
 
+/* "Last email sent …" on Guests, when nothing needs a look */
+.admin-email-note {
+  color: #6b665a;
+  font-size: 0.9rem;
+}
+
+/* Payments: when the payment-due emails last went; louder within a day */
+.email-last-sent.is-recent {
+  padding: 0.6rem 0.8rem;
+  border-left: 4px solid #a3261b;
+  background: #fbe3df;
+}
+
+.email-overview {
+  margin-block: 1rem;
+}
+
 /* the headline numbers */
 .admin-stats {
   display: grid;

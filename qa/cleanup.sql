@@ -1,6 +1,8 @@
 -- Everything the QA suite makes is marked: guest ids start "qa-" and names
 -- contain "Qatest"; the test spreadsheet's names all start "Qa". Nothing
 -- else in the local database is touched.
+-- Its email log first, while the QA guests' ids are still there.
+delete from email_log where id like 'qa-%' or guest_id like 'qa-%' or to_address = 'delivered@resend.dev';
 delete from guests where id like 'qa-%' or name like '%Qatest%';
 delete from import_issues where source_key like '%qatest%' or source_key like '%|qa%';
 

@@ -589,14 +589,6 @@ export async function logPaymentDueEmails(entries: { guestId: string; detail: st
   await db.batch(entries.map(({ guestId, detail }) => eventStatement(db, guestId, actor, "payment_email", detail)));
 }
 
-/** When hosts last sent the "payment due" emails, if ever. */
-export async function lastPaymentDueEmailAt(): Promise<string | null> {
-  const row = await getDb()
-    .prepare("select max(at) as at from guest_events where action = 'payment_email'")
-    .first<{ at: string | null }>();
-  return row?.at ?? null;
-}
-
 /** The spreadsheet import (/admin/import): adds each guest not already on
  * the list, with their phase, inviters and a history entry. Performers get
  * the standard price until a host sets theirs. */

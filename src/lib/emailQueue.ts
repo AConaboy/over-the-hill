@@ -2,6 +2,7 @@ import { Resend } from "resend";
 import { getDb } from "./db";
 import { eventStatement } from "./guests";
 import type { RenderedEmail } from "./emailContent";
+import { emailLogStatement, emailLogUpdate, type EmailKind } from "./emailLog";
 
 // Emails Resend couldn't take yet: over its daily (or monthly) limit, too
 // many at once, or Resend itself down. They're kept here exactly as they'd
@@ -50,15 +51,25 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-export async function queueEmail(to: string, email: RenderedEmail, guestId: string | null, reason: string): Promise<void> {
+/** `at` is the moment of a bulk send (shared by all its emails), `host`
+ * who sent it; both are for the email log. */
+export async function queueEmail(
+  to: string,
+  email: RenderedEmail,
+  guestId: string | null,
+  reason: string,
+  { kind, at = nowIso(), host = null }: { kind: EmailKind; at?: string; host?: string | null },
+): Promise<void> {
   const db = getDb();
+  const id = crypto.randomUUID();
   await db.batch([
     db
       .prepare(
         `insert into email_queue (id, guest_id, to_address, subject, html, text, created_at, attempts, last_error)
          values (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
       )
-      .bind(crypto.randomUUID(), guestId, to, email.subject, email.html, email.text, nowIso(), reason),
+      .bind(id, guestId, to, email.subject, email.html, email.text, nowIso(), reason),
+    emailLogStatement(db, { id, guestId, to, kind, subject: email.subject, status: "queued", error: reason, at, host }),
     ...(guestId ? [eventStatement(db, guestId, "site", "email_queued", `Email waiting to send (${reason}): ${email.subject}`)] : []),
   ]);
 }
@@ -102,6 +113,7 @@ export async function flushEmailQueue(apiKey: string | undefined): Promise<{ sen
     if (!error) {
       await db.batch([
         db.prepare("delete from email_queue where id = ?").bind(email.id),
+        emailLogUpdate(db, email.id, "sent", null),
         ...(email.guest_id ? [eventStatement(db, email.guest_id, "site", "email_sent", `Waiting email sent: ${email.subject}`)] : []),
       ]);
       sent++;
@@ -110,19 +122,25 @@ export async function flushEmailQueue(apiKey: string | undefined): Promise<{ sen
     const reason = `${error.name}${error.statusCode ? ` (${error.statusCode})` : ""}`;
     // A limit, or Resend not working: stop, and try again next run.
     if (isRetryableResendError(error)) {
-      await db.prepare("update email_queue set last_error = ?, last_attempt_at = ? where id = ?").bind(reason, nowIso(), email.id).run();
+      await db.batch([
+        db.prepare("update email_queue set last_error = ?, last_attempt_at = ? where id = ?").bind(reason, nowIso(), email.id),
+        emailLogUpdate(db, email.id, "queued", reason),
+      ]);
       stoppedBy = reason;
       break;
     }
     if (email.attempts + 1 >= MAX_ATTEMPTS) {
       console.error(`Queued email to ${email.guest_id ?? "a host"} dropped after ${MAX_ATTEMPTS} attempts: ${reason}`);
-      await db.prepare("delete from email_queue where id = ?").bind(email.id).run();
+      await db.batch([
+        db.prepare("delete from email_queue where id = ?").bind(email.id),
+        emailLogUpdate(db, email.id, "dropped", reason),
+      ]);
       continue;
     }
-    await db
-      .prepare("update email_queue set attempts = attempts + 1, last_error = ?, last_attempt_at = ? where id = ?")
-      .bind(reason, nowIso(), email.id)
-      .run();
+    await db.batch([
+      db.prepare("update email_queue set attempts = attempts + 1, last_error = ?, last_attempt_at = ? where id = ?").bind(reason, nowIso(), email.id),
+      emailLogUpdate(db, email.id, "queued", reason),
+    ]);
   }
   return { sent, left: await countQueuedEmails(), stoppedBy };
 }
