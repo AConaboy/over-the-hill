@@ -3,9 +3,10 @@
    - data-autosubmit on a select: submit its form when it changes;
    - data-select-on-click on an input: select its text when clicked;
    - data-confirm="…" on a form: ask first, and only submit on OK;
-   - data-copy-invite="…" on a button: copy that message, then mark the
-     invite sent (POST to its data-sent-url) and say so in the row;
-   - the Sent tick box (.sent-toggle-form): saved in the background and
+   - data-copy-invite="…" on a button: copy that message, then tick the
+     tick box whose form id is in its data-toggle (the invite's Sent, or
+     a payment reminder's Followed up) and say so in the row;
+   - the tick boxes (.sent-toggle-form): saved in the background and
      shown in place, so the page doesn't reload and jump back to the top.
      Without JavaScript it's a normal form that comes back to the row;
    - Emails' "Preview changes": once the preview frame has the new version,
@@ -27,10 +28,12 @@
     return new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   }
 
-  // Show a guest's invite as sent or not, in their row (or on their page).
-  function showSent(cell, sent) {
-    if (!cell) return;
-    var status = cell.querySelector('[data-invite-status]');
+  // Show a tick box as ticked or not; for an invite, its status in the row
+  // (or on the guest's page) too.
+  function showSent(form, sent) {
+    if (!form) return;
+    var cell = form.hasAttribute('data-invite-toggle') && form.closest('[data-invite-cell]');
+    var status = cell && cell.querySelector('[data-invite-status]');
     if (status) {
       if (status.classList.contains('badge')) {
         status.textContent = sent ? 'Sent ' + today() : 'Not sent';
@@ -39,15 +42,11 @@
         status.textContent = sent ? 'Sent ' + today() : 'Not sent yet';
       }
     }
-    var input = cell.querySelector('.sent-toggle-form input[name="sent"]');
-    if (!input) return;
-    input.value = sent ? '0' : '1';                    // what pressing it next will do
-    var toggle = input.form.querySelector('.sent-toggle');
+    form.querySelector('input[name="sent"]').value = sent ? '0' : '1';   // what pressing it next will do
+    var toggle = form.querySelector('.sent-toggle');
     toggle.classList.toggle('is-on', sent);
     toggle.setAttribute('aria-pressed', sent ? 'true' : 'false');
-    toggle.title = sent
-      ? 'Invite sent. Press to mark it as not sent.'
-      : "Press when you've sent their invite (e.g. by message).";
+    toggle.title = form.getAttribute(sent ? 'data-on-title' : 'data-off-title') || '';
   }
 
   function postSent(url, sent, how) {
@@ -64,11 +63,10 @@
       var button = form.querySelector('.sent-toggle');
       if (button.disabled) return;
       var sent = form.querySelector('input[name="sent"]').value === '1';
-      var cell = form.closest('[data-invite-cell]');
       button.disabled = true;
-      showSent(cell, sent);                            // straight away; put back if it fails
+      showSent(form, sent);                            // straight away; put back if it fails
       postSent(form.action, sent).catch(function () {
-        showSent(cell, !sent);
+        showSent(form, !sent);
         window.alert("That didn't save. Check your connection and try again.");
       }).then(function () { button.disabled = false; });
     });
@@ -85,7 +83,7 @@
     var label = button.textContent.trim();
     function say(text) {
       button.textContent = text;
-      live.textContent = text === 'Copied!' ? 'Invite message copied' : text;
+      live.textContent = text === 'Copied!' ? (button.getAttribute('data-copied') || 'Copied') : text;
       setTimeout(function () { button.textContent = label; }, 2500);
     }
     button.addEventListener('click', function () {
@@ -95,9 +93,9 @@
         : Promise.reject(new Error('no clipboard'));
       copied.then(function () {
         say('Copied!');
-        return postSent(button.getAttribute('data-sent-url'), true, 'copied').then(function () {
-          showSent(button.closest('[data-invite-cell]'), true);
-        });
+        var form = document.getElementById(button.getAttribute('data-toggle') || '');
+        if (!form) return;
+        return postSent(form.action, true, 'copied').then(function () { showSent(form, true); });
       }, function () {
         // no clipboard (an old browser, or not allowed): show it to copy by hand
         window.prompt('Copy this message:', message);

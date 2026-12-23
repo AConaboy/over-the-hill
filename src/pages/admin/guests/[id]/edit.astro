@@ -248,7 +248,8 @@ const formatDateTime = (iso: string) =>
                 type="button"
                 class="button"
                 data-copy-invite={inviteMessage(guest.name, link)}
-                data-sent-url={`/api/admin/guests/${guest.id}/sent`}
+                data-toggle={`invite-toggle-${guest.id}`}
+                data-copied="Invite message copied"
               >
                 Copy invite message
               </button>
@@ -256,7 +257,8 @@ const formatDateTime = (iso: string) =>
                 type="button"
                 class="button button-secondary"
                 data-copy-invite={link}
-                data-sent-url={`/api/admin/guests/${guest.id}/sent`}
+                data-toggle={`invite-toggle-${guest.id}`}
+                data-copied="Link copied"
               >
                 Copy link
               </button>

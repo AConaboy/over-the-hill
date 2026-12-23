@@ -66,6 +66,9 @@ export interface Guest {
   checkout_expires_at: string | null;
   /** When a host sent (or marked as sent) their invite (migrations/0012). */
   invite_sent_at: string | null;
+  /** When a host last followed them up personally about paying
+   * (migrations/0029); cleared by a payment. */
+  payment_followed_up_at: string | null;
   /** Lift share (migrations/0014): offering a lift or asking for one. */
   lift: Lift | null;
   lift_from: string | null;
@@ -372,6 +375,7 @@ export function isGuestSort(value: string | null): value is GuestSort {
 // the dashboard's counts (guestCounts) and its tiles' links.
 const LIVE = "g.status <> 'cancelled'";
 const ATTENDING = `g.attendance = 'yes' and ${LIVE}`;
+const NOTHING_PAID = `${ATTENDING} and coalesce(g.amount_paid_pence, 0) <= 0 and not (g.is_performer = 1 and g.amount_due_pence = 0)`;
 export const GUEST_KINDS = {
   all: { label: "Everyone", where: null },
   guests: { label: "Guests only", where: "g.is_performer = 0" },
@@ -384,10 +388,9 @@ export const GUEST_KINDS = {
   declined: { label: "Not attending", where: `g.attendance = 'no' and ${LIVE}` },
   onList: { label: "On the list", where: `${ATTENDING} and g.registered_at is not null` },
   depositDue: { label: "Said yes, not paid (not on the list yet)", where: `${ATTENDING} and g.registered_at is null` },
-  nothingPaid: {
-    label: "Attending, nothing paid yet",
-    where: `${ATTENDING} and coalesce(g.amount_paid_pence, 0) <= 0 and not (g.is_performer = 1 and g.amount_due_pence = 0)`,
-  },
+  nothingPaid: { label: "Attending, nothing paid yet", where: NOTHING_PAID },
+  notFollowedUp: { label: "Nothing paid, not followed up yet", where: `${NOTHING_PAID} and g.payment_followed_up_at is null` },
+  followedUp: { label: "Nothing paid, followed up", where: `${NOTHING_PAID} and g.payment_followed_up_at is not null` },
   paidFull: { label: "Paid in full", where: `g.payment_status = 'paid_full' and ${LIVE}` },
   checkedIn: { label: "Checked in", where: "g.checked_in_at is not null" },
   camping: { label: "Camping", where: `g.camping = 'camping' and ${ATTENDING}` },
@@ -735,6 +738,17 @@ export async function markInviteSent(id: string, sent: boolean, actor: string, h
   ]);
 }
 
+/** Followed up personally about paying (copied the reminder, or ticked
+ * by hand), or not. */
+export async function markPaymentFollowedUp(id: string, done: boolean, actor: string, how: string): Promise<void> {
+  const db = getDb();
+  const now = nowIso();
+  await db.batch([
+    db.prepare("update guests set payment_followed_up_at = ?1, updated_at = ?2 where id = ?3").bind(done ? now : null, now, id),
+    eventStatement(db, id, actor, "payment_followup", done ? `Followed up about paying (${how})` : "Marked not followed up about paying"),
+  ]);
+}
+
 /** Checked in at the gate, or undone. */
 export async function setCheckedIn(id: string, checkedIn: boolean, actor: string): Promise<void> {
   const db = getDb();
@@ -898,6 +912,7 @@ export async function recordPayment(input: RecordPaymentInput): Promise<RecordPa
         `update guests set
            amount_paid_pence = (select coalesce(sum(amount_pence), 0) from payments where guest_id = ?1),
            payment_ref = coalesce(?2, payment_ref),
+           payment_followed_up_at = null,
            updated_at = ?3
          where id = ?1`,
       )
