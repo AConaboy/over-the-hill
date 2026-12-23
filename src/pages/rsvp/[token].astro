@@ -5,10 +5,12 @@ import TicketQr from "../../components/TicketQr.astro";
 import Poster from "../../components/Poster.astro";
 import PaymentPanel from "../../components/PaymentPanel.astro";
 import ContentBlockView from "../../components/ContentBlockView.astro";
+import PlusOnes from "../../components/PlusOnes.astro";
 import { getGuestByToken, hasNothingToPay, isLinkExpired, linkExpiresAt, markViewed } from "../../lib/guests";
 import { REMEMBER_COOKIE_NAME, REMEMBER_COOKIE_OPTIONS, RSVPED_COOKIE_NAME } from "../../lib/rememberCookie";
 import { findBlock, getPageContent } from "../../lib/content";
 import { getPaymentSettings, getTicketSettings } from "../../lib/settings";
+import { getPlusOneSettings } from "../../lib/plusOnes";
 import { isAwaitingPayment, isRegistered, nextPayment, type NextPayment } from "../../lib/payments";
 import { isStripeConfigured } from "../../lib/stripe";
 import { formatPence } from "../../lib/money";
@@ -66,6 +68,9 @@ const emailed = params.get("emailed") === "1";
 // once it resets (src/lib/emailQueue.ts).
 const emailedLater = params.get("emailed") === "later";
 const payError = params.get("payerror") === "1";
+// A plus one who'd said no tried to say yes, but their inviter's places are
+// all taken now (src/lib/plusOnes.ts).
+const noPlace = params.get("noplace") === "1";
 // The form is shown before they've replied, or when they press Edit.
 const editing = !replied || params.get("edit") === "1";
 
@@ -90,6 +95,7 @@ const payOnYesLabel = payOnYes.kind === "deposit"
 // the Paying card further down.
 const depositNowDue = registered && deposit?.kind === "deposit";
 const { qrCodes } = await getTicketSettings();
+const plusOneSettings = await getPlusOneSettings();
 // Back from Stripe. The webhook, not this redirect, records the payment,
 // and clears the guest's open checkout when it does, so an open one means
 // it's still on its way.
@@ -197,6 +203,17 @@ const BULLET_FLOWERS = ["flower-02", "flower-05", "flower-01", "flower-04", "flo
               </article>
             )}
 
+            {noPlace && (
+              <article class="content-block notice">
+                <h2>Your place has gone</h2>
+                <p>
+                  The person who invited you has given their plus one place to
+                  someone else since you said you couldn't come. Ask them, or a
+                  host, if you'd still like to come.
+                </p>
+              </article>
+            )}
+
             {awaitingPayment && !paymentPending && (
               <article class="content-block notice">
                 <p class="eyebrow">Almost there{submitted && `, ${firstName}`}!</p>
@@ -265,6 +282,10 @@ const BULLET_FLOWERS = ["flower-02", "flower-05", "flower-01", "flower-04", "flo
                 paymentPending={paymentPending}
               />
             )}
+
+            {/* Plus ones: who they've invited and their links to send, or
+                (before paying) that they'll be able to. */}
+            {attending && !editing && <PlusOnes guest={guest} settings={plusOneSettings} />}
 
             {/* Once they've replied: where to hear what's happening next. */}
             {replied && !editing && (

@@ -14,16 +14,17 @@ const label = (labels: Record<string, string>, value: string | null) => (value ?
 /** Every guest and everything we know about them, for a spreadsheet. */
 export const GET: APIRoute = async () => {
   const [guests, settings] = await Promise.all([listGuestsWithInviters({ sort: "name" }), getPaymentSettings()]);
+  const nameById = new Map(guests.map((g) => [g.id, g.name]));
   const rows = [
     [
-      "Name", "Invited by", "Status", "Attending", "Email", "Phone",
+      "Name", "Invited by", "Plus one of", "Status", "Attending", "Email", "Phone",
       "Arrival", "Departure", "Camping", "Vehicle", "Lift", "Lift from", "Spare seats", "Glamping pod",
       "Dietary", "Accessibility", "Notes", "Performer",
       "Price (£)", "Paid (£)", "Payment", "On the list since", "Ticket", "Checked in",
       "Invite sent", "Link", "Link expires",
     ],
     ...guests.map((g) => [
-      g.name, g.inviters.join(", "), g.status, g.attendance, g.email, g.phone,
+      g.name, g.inviters.join(", "), g.invited_by_guest_id ? (nameById.get(g.invited_by_guest_id) ?? null) : null, g.status, g.attendance, g.email, g.phone,
       label(DAY_LABELS, g.arrival_day), label(DAY_LABELS, g.departure_day),
       label(CAMPING_LABELS, g.camping), label(VEHICLE_LABELS, g.vehicle),
       label(LIFT_LABELS, g.lift), g.lift_from, g.lift_seats, label(GLAMPING_LABELS, g.glamping),

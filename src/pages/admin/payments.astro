@@ -6,7 +6,8 @@ import { getPaymentSettings, getTicketSettings, paymentSettingsProblem, savePaym
 import { nextPayment, overpaidBy, ticketPrice } from "../../lib/payments";
 import { sendPaymentDueEmails } from "../../lib/email";
 import { isStripeConfigured } from "../../lib/stripe";
-import { checkboxField, penceField } from "../../lib/forms";
+import { checkboxField, penceField, smallNumberField } from "../../lib/forms";
+import { getPlusOneSettings, savePlusOneSettings, PLUS_ONES_MAX } from "../../lib/plusOnes";
 import { formatPence } from "../../lib/money";
 
 // Handles its own form: on a problem, the page re-renders with the host's
@@ -25,6 +26,18 @@ if (form && form.get("form") === "tickets") {
   return Astro.redirect("/admin/payments?saved=tickets#tickets", 303);
 }
 const ticketSettings = await getTicketSettings();
+
+// And the Plus ones form (src/lib/plusOnes.ts). The browser checks both are
+// whole numbers in range; anything else keeps what was there.
+if (form && form.get("form") === "plusones") {
+  const current = await getPlusOneSettings();
+  await savePlusOneSettings({
+    perGuest: smallNumberField(form, "plusOnesDefault", PLUS_ONES_MAX) ?? current.perGuest,
+    levels: smallNumberField(form, "plusOneLevels", PLUS_ONES_MAX) ?? current.levels,
+  });
+  return Astro.redirect("/admin/payments?saved=plusones#plus-ones", 303);
+}
+const plusOneSettings = await getPlusOneSettings();
 
 // Everyone coming who can pay something right now, as their page would
 // offer it (nextPayment), for the "payment due" emails.
@@ -204,6 +217,32 @@ const owed = guests
           guests see their ticket reference instead.
         </p>
         <button class="button" type="submit">Save ticket settings</button>
+      </form>
+
+      <form class="rsvp-form" method="POST" action="/admin/payments" id="plus-ones">
+        <input type="hidden" name="form" value="plusones" />
+        <h2>Plus ones</h2>
+        {saved === "plusones" && <p>Saved.</p>}
+        <p class="form-field-help">
+          Once a guest has paid something (a deposit, or their ticket), they can
+          invite plus ones from their own page: they type a name and get that
+          person's own link to send. Each plus one RSVPs and pays like any other
+          guest. To give one guest a different number, use Plus ones on their
+          Edit page.
+        </p>
+        <div class="form-field">
+          <label for="plusOnesDefault">Plus ones per guest</label>
+          <input id="plusOnesDefault" name="plusOnesDefault" type="number" min="0" max={PLUS_ONES_MAX} inputmode="numeric" value={plusOneSettings.perGuest} required />
+        </div>
+        <div class="form-field">
+          <label for="plusOneLevels">Levels of plus ones who can invite their own</label>
+          <input id="plusOneLevels" name="plusOneLevels" type="number" min="0" max={PLUS_ONES_MAX} inputmode="numeric" value={plusOneSettings.levels} required aria-describedby="plusOneLevelsHelp" />
+        </div>
+        <p class="form-field-help" id="plusOneLevelsHelp">
+          0: only the guests you invite can invite plus ones. 1: their plus ones
+          can invite too, but not their plus ones' plus ones. And so on.
+        </p>
+        <button class="button" type="submit">Save plus one settings</button>
       </form>
 
       <article class="content-block" id="notify">

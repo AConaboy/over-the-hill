@@ -24,6 +24,7 @@ import { getPaymentSettings } from "../../lib/settings";
 import { overpaidBy, ticketPrice } from "../../lib/payments";
 import { inviteMessage } from "../../lib/site";
 import { openIssueCount } from "../../lib/importIssues";
+import { inviterNamesById } from "../../lib/plusOnes";
 import { SITE_URL } from "astro:env/server";
 
 const params = Astro.url.searchParams;
@@ -35,7 +36,7 @@ const kind = isGuestKind(kindParam) ? kindParam : "all";
 const phaseParam = params.get("phase");
 const phase = (INVITE_PHASES as readonly string[]).includes(phaseParam ?? "") ? (phaseParam as InvitePhase) : undefined;
 const q = (params.get("q") ?? "").trim().slice(0, 100);
-const [guests, inviterNames, paymentSettings, counts, lastEvents, toFix, openedAt] = await Promise.all([
+const [guests, inviterNames, paymentSettings, counts, lastEvents, toFix, openedAt, plusOneInviters] = await Promise.all([
   listGuestsWithInviters({ inviter: inviterFilter || undefined, kind, sort, q, phase }),
   listAllInviterNames(),
   getPaymentSettings(),
@@ -43,6 +44,7 @@ const [guests, inviterNames, paymentSettings, counts, lastEvents, toFix, openedA
   lastEventByGuest(),
   openIssueCount(),
   openedAtByGuest(),
+  inviterNamesById(),
 ]);
 // Where this page is, to come back to after marking an invite sent.
 const here = Astro.url.pathname + Astro.url.search;
@@ -208,6 +210,9 @@ function performerNote(guest: GuestWithInviters): string | null {
               const link = new URL(`/rsvp/${guest.token}`, SITE_URL).toString();
               const details = [
                 guest.inviters.join(", ") || null,
+                guest.invited_by_guest_id
+                  ? `Plus one of ${plusOneInviters.get(guest.invited_by_guest_id) ?? "a guest"}`
+                  : guest.plus_one_level > 0 ? "Plus one" : null,
                 guest.invite_phase && PHASE_LABELS[guest.invite_phase],
                 performerNote(guest),
                 testPayerNote(guest),
