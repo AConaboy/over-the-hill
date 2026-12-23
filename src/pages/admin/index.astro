@@ -25,6 +25,7 @@ import { overpaidBy, ticketPrice } from "../../lib/payments";
 import { inviteMessage } from "../../lib/site";
 import { openIssueCount } from "../../lib/importIssues";
 import { inviterNamesById } from "../../lib/plusOnes";
+import { emailOverview, timeAgo } from "../../lib/emailLog";
 import { SITE_URL } from "astro:env/server";
 
 const params = Astro.url.searchParams;
@@ -36,7 +37,7 @@ const kind = isGuestKind(kindParam) ? kindParam : "all";
 const phaseParam = params.get("phase");
 const phase = (INVITE_PHASES as readonly string[]).includes(phaseParam ?? "") ? (phaseParam as InvitePhase) : undefined;
 const q = (params.get("q") ?? "").trim().slice(0, 100);
-const [guests, inviterNames, paymentSettings, counts, lastEvents, toFix, openedAt, plusOneInviters] = await Promise.all([
+const [guests, inviterNames, paymentSettings, counts, lastEvents, toFix, openedAt, plusOneInviters, emails] = await Promise.all([
   listGuestsWithInviters({ inviter: inviterFilter || undefined, kind, sort, q, phase }),
   listAllInviterNames(),
   getPaymentSettings(),
@@ -45,7 +46,13 @@ const [guests, inviterNames, paymentSettings, counts, lastEvents, toFix, openedA
   openIssueCount(),
   openedAtByGuest(),
   inviterNamesById(),
+  emailOverview(),
 ]);
+// Emails waiting or failed need a look; otherwise just when the last went.
+const emailProblems = [
+  emails.queued > 0 && `${emails.queued} ${emails.queued === 1 ? "email" : "emails"} waiting`,
+  emails.failedLast7d > 0 && `${emails.failedLast7d} failed`,
+].filter(Boolean).join(", ");
 // Where this page is, to come back to after marking an invite sent.
 const here = Astro.url.pathname + Astro.url.search;
 const filtered = kind !== "all" || !!phase || !!inviterFilter || !!q;
@@ -133,6 +140,9 @@ function performerNote(guest: GuestWithInviters): string | null {
     <AdminHeader title="Guests">
       <Fragment slot="actions">
         {toFix > 0 && <a class="admin-pill-link" href="/admin/import/fix">{toFix} to fix from the import</a>}
+        {emailProblems
+          ? <a class="admin-pill-link" href="/admin/emails">{emailProblems}</a>
+          : emails.lastSent && <a class="admin-email-note" href="/admin/emails">Last email sent {timeAgo(emails.lastSent.at)}</a>}
         <a class="button button-small" href="/admin/guests/new">Add guest</a>
       </Fragment>
     </AdminHeader>

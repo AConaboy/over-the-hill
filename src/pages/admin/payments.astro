@@ -1,7 +1,7 @@
 ---
 import Layout from "../../layouts/Layout.astro";
 import AdminHeader from "../../components/AdminHeader.astro";
-import { lastPaymentDueEmailAt, listGuestsForPayments, listGuestsWithInviters, logPaymentDueEmails } from "../../lib/guests";
+import { listGuestsForPayments, listGuestsWithInviters, logPaymentDueEmails } from "../../lib/guests";
 import { getPaymentSettings, getTicketSettings, paymentSettingsProblem, savePaymentSettings, saveTicketSettings } from "../../lib/settings";
 import { nextPayment, overpaidBy, ticketPrice } from "../../lib/payments";
 import { sendPaymentDueEmails } from "../../lib/email";
@@ -9,6 +9,7 @@ import { isStripeConfigured } from "../../lib/stripe";
 import { checkboxField, penceField, smallNumberField } from "../../lib/forms";
 import { getPlusOneSettings, savePlusOneSettings, PLUS_ONES_MAX } from "../../lib/plusOnes";
 import { formatPence } from "../../lib/money";
+import { isRecentSend, lastPaymentDueBulk, timeAgo } from "../../lib/emailLog";
 
 // Handles its own form: on a problem, the page re-renders with the host's
 // input kept and the reason shown; on success it redirects (so a refresh
@@ -49,11 +50,17 @@ async function guestsWithPaymentDue() {
 }
 
 // "Email everyone who has something to pay", once a host has confirmed.
+// Within a day of the last time, they must also tick that they mean to
+// email everyone again (checked here too, not only by the browser).
 let emailError: string | null = null;
-if (form && form.get("form") === "notify") {
+let emailBlocked = false;
+let lastBulk = await lastPaymentDueBulk();
+if (form && form.get("form") === "notify" && isRecentSend(lastBulk?.at) && form.get("again") !== "on") {
+  emailBlocked = true;
+} else if (form && form.get("form") === "notify") {
   const recipients = (await guestsWithPaymentDue()).filter(({ guest }) => guest.email);
   try {
-    const { sent, queued } = await sendPaymentDueEmails(recipients);
+    const { sent, queued } = await sendPaymentDueEmails(recipients, Astro.locals.hostEmail ?? "a host");
     await logPaymentDueEmails(
       recipients.slice(0, sent).map(({ guest, due }) => ({
         guestId: guest.id,
@@ -107,7 +114,8 @@ const awaitingPayment = attending.filter((g) => !g.registered_at).length;
 const dueNow = await guestsWithPaymentDue();
 const dueWithEmail = dueNow.filter(({ guest }) => guest.email);
 const dueDeposits = dueWithEmail.filter(({ due }) => due.kind === "deposit").length;
-const lastEmailed = await lastPaymentDueEmailAt();
+lastBulk = await lastPaymentDueBulk();
+const sentRecently = isRecentSend(lastBulk?.at);
 const emailedCount = Astro.url.searchParams.get("emailed");
 const queuedCount = Astro.url.searchParams.get("queued");
 const londonDate = (iso: string) =>
@@ -254,7 +262,13 @@ const owed = guests
             once it resets. See <a href="/admin/emails">Emails</a>.
           </p>
         )}
-        {emailError && <p><strong>Not all sent:</strong> {emailError}</p>}
+        {emailError && <p role="alert"><strong>Not all sent:</strong> {emailError}</p>}
+        {emailBlocked && <p role="alert"><strong>Nothing sent:</strong> these emails went out in the last day. Tick the box to send them again anyway.</p>}
+        <p class:list={["email-last-sent", { "is-recent": sentRecently }]} id="last-sent">
+          {lastBulk
+            ? <>Last sent <strong>{timeAgo(lastBulk.at)}</strong> ({londonDate(lastBulk.at)}) to {lastBulk.count} {lastBulk.count === 1 ? "guest" : "guests"}{lastBulk.host ? `, by ${lastBulk.host}` : ""}. <a class="text-link" href="/admin/emails">See every email →</a></>
+            : "These emails haven't been sent yet."}
+        </p>
         {dueNow.length === 0 ? (
           <p>Nobody coming has anything to pay right now{settings.depositsOpen || settings.balanceOpen ? "" : " (payments are closed)"}.</p>
         ) : (
@@ -270,15 +284,20 @@ const owed = guests
               Each gets an email saying what's due and how much, with a link to
               their page to pay. It goes to everyone who owes something now, so
               anyone emailed before gets it again.
-              {lastEmailed && ` Last sent ${londonDate(lastEmailed)}.`}
             </p>
             {dueWithEmail.length > 0 && (
               <form
                 method="POST"
-                action="/admin/payments"
-                data-confirm={`Email ${dueWithEmail.length} ${dueWithEmail.length === 1 ? "guest" : "guests"} that a payment is due?`}
+                action="/admin/payments#notify"
+                data-confirm={`Email ${dueWithEmail.length} ${dueWithEmail.length === 1 ? "guest" : "guests"} that a payment is due?${lastBulk ? ` They were last emailed ${timeAgo(lastBulk.at)}.` : ""}`}
               >
                 <input type="hidden" name="form" value="notify" />
+                {sentRecently && (
+                  <div class="form-field form-field-checkbox">
+                    <input id="again" name="again" type="checkbox" required />
+                    <label for="again">They had this email {timeAgo(lastBulk!.at)}: send it to all {dueWithEmail.length} again anyway</label>
+                  </div>
+                )}
                 <button class="button" type="submit">
                   Email {dueWithEmail.length} {dueWithEmail.length === 1 ? "guest" : "guests"}
                 </button>
